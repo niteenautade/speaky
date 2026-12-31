@@ -1,16 +1,28 @@
-# Speaky
+<p align="center">
+  <img src="assets/AppIcon.png" width="128" height="128" alt="Speaky app icon">
+</p>
 
-A lightweight, offline macOS push-to-talk dictation tool powered by [`dkaraush/tinyasr`](https://github.com/dkaraush/tinyasr) and [`ggml-org/whisper.cpp`](https://github.com/ggml-org/whisper.cpp). Built natively in Objective-C/C++ + AppKit for fast builds, small app size, and Intel macOS Sonoma compatibility (including MacBook Air 2017).
+<h1 align="center">Speaky</h1>
+
+<p align="center">
+  Lightweight, 100% offline macOS push-to-talk dictation powered by <a href="https://github.com/dkaraush/tinyasr">tinyasr</a> and <a href="https://github.com/ggml-org/whisper.cpp">whisper.cpp</a>.<br>
+  Universal binary (Intel &amp; Apple Silicon) for macOS 11.0+.
+</p>
+
+## Download
+
+Grab the latest universal `.dmg` installer from [GitHub Releases](https://github.com/niteenautade/speaky/releases/latest), open it, and drag **Speaky** into **Applications**.
 
 ## Features
 
 - **Option (`⌥`) Push-to-Talk**: Hold `Option` to speak, release to insert punctuated text at your cursor.
 - **Shortcut-Safe**: Pressing another key (e.g. `⌥⌫`, `⌥←`) or another modifier while holding `Option` immediately cancels dictation so normal macOS shortcuts keep working.
-- **Multi-Model Catalog (Settings → Models)**: Browse, download, switch, benchmark, and delete open-source ASR models (`tinyasr` INT4 Zipformer and `whisper.cpp` GGML models) with exact **Size** and **Speed (`× realtime`)** displayed.
+- **Multi-Model Catalog (Settings → Models)**: Search, download, switch, benchmark, and delete open-source ASR models (`tinyasr` INT4 Zipformer and `whisper.cpp` GGML models) with **Size** and **Speed (`× realtime`)** displayed.
 - **Full Live Transcript Pill**: Auto-expanding, scrollable floating HUD pill that displays the complete live transcript while speaking long sentences.
-- **Configurable Settings**: Menu bar **Settings… (`⌘,`)** for Trigger Key, Microphone, Text Insertion (Direct `CGEvent` Typing or `⌘V` Clipboard Paste), Decoding Speed, HUD visibility, and feedback sounds.
+- **Adaptive Speech Gain**: Built-in DC filter + automatic gain control (`Auto Gain` / `Extra Boost (+26 dB)`) for soft-spoken voices and quiet microphones.
+- **Configurable Settings**: Menu bar **Settings… (`⌘,`)** for Trigger Key, Microphone, Mic Sensitivity, Text Insertion (`CGEvent` Direct Typing or `⌘V` Clipboard Paste), Decoding Speed, Launch at Login, HUD visibility, and feedback sounds.
 
-## Install, Build & Run
+## Install, Build & Run from Source
 
 Install directly to `/Applications/Speaky.app` and launch:
 
@@ -18,10 +30,10 @@ Install directly to `/Applications/Speaky.app` and launch:
 ./scripts/install.sh
 ```
 
-Or build a drag-and-drop macOS `.dmg` installer (`build/Speaky-1.0.0.dmg`):
+Or build a universal drag-and-drop macOS `.dmg` installer (`build/Speaky-1.0.0.dmg`):
 
 ```bash
-./scripts/package_dmg.sh
+UNIVERSAL=1 ./scripts/package_dmg.sh
 ```
 
 Or run locally from `build/Speaky.app`:
@@ -37,7 +49,7 @@ make test
 ./scripts/build.sh
 ```
 
-## Permissions on macOS Sonoma
+## Permissions on macOS
 
 On first launch, grant:
 1. **Microphone** — to record audio while holding `Option`.
