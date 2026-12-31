@@ -8,9 +8,11 @@
 #import "GrammarCleanupEngine.h"
 #import "ModelCatalog.h"
 #import "ModelStore.h"
+#import "MoonshineASREngine.h"
 #import "OptionKeyMonitor.h"
 #import "PermissionManager.h"
 #import "SelfCorrectionDetector.h"
+#import "ShrutiASREngine.h"
 #import "SettingsWindowController.h"
 #import "StatusBarController.h"
 #import "TextFormatter.h"
@@ -381,6 +383,14 @@
             id<ASREngine> loaded = nil;
             if (model.engineKind == ASREngineKindTinyASR) {
                 loaded = [[TinyASREngine alloc] initWithModelFiles:files modelID:model.modelID error:&loadErr];
+            } else if (model.engineKind == ASREngineKindMoonshine) {
+                loaded = [[MoonshineASREngine alloc] initWithModelDirectoryURL:files.modelDirectoryURL
+                                                                        modelID:model.modelID
+                                                                          error:&loadErr];
+            } else if (model.engineKind == ASREngineKindShruti) {
+                loaded = [[ShrutiASREngine alloc] initWithModelDirectoryURL:files.modelDirectoryURL
+                                                                      modelID:model.modelID
+                                                                        error:&loadErr];
             } else {
                 BOOL livePreviews = (model.estimatedRealtimeFactor >= 8.0);
                 loaded = [[WhisperASREngine alloc] initWithModelURL:files.asrURL

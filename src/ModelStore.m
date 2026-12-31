@@ -13,6 +13,10 @@ static NSString *const kModelStoreErrorDomain = @"com.tinyasr.handy.models";
 @implementation ModelArtifactSpec
 @end
 
+@interface ModelFiles ()
+@property (nonatomic, copy) NSArray<NSURL *> *requiredURLs;
+@end
+
 @implementation ModelFiles
 
 - (instancetype)initWithAsrURL:(NSURL *)asrURL
@@ -23,15 +27,32 @@ static NSString *const kModelStoreErrorDomain = @"com.tinyasr.handy.models";
         _asrURL = asrURL;
         _vadURL = vadURL;
         _paraURL = paraURL;
+        NSMutableArray<NSURL *> *urls = [NSMutableArray arrayWithObject:asrURL];
+        if (vadURL) [urls addObject:vadURL];
+        if (paraURL) [urls addObject:paraURL];
+        _requiredURLs = urls;
+    }
+    return self;
+}
+
+- (instancetype)initWithModelDirectoryURL:(NSURL *)modelDirectoryURL
+                         requiredFileURLs:(NSArray<NSURL *> *)requiredFileURLs {
+    self = [super init];
+    if (self) {
+        _modelDirectoryURL = modelDirectoryURL;
+        _asrURL = modelDirectoryURL;
+        _requiredURLs = requiredFileURLs ?: @[];
     }
     return self;
 }
 
 - (BOOL)allExist {
     NSFileManager *fm = [NSFileManager defaultManager];
-    if (![fm fileExistsAtPath:_asrURL.path]) return NO;
-    if (_vadURL && ![fm fileExistsAtPath:_vadURL.path]) return NO;
-    if (_paraURL && ![fm fileExistsAtPath:_paraURL.path]) return NO;
+    if (_requiredURLs.count == 0) return NO;
+    for (NSURL *url in _requiredURLs) {
+        BOOL isDir = NO;
+        if (![fm fileExistsAtPath:url.path isDirectory:&isDir] || isDir) return NO;
+    }
     return YES;
 }
 
@@ -145,12 +166,28 @@ didFinishDownloadingToURL:(NSURL *)location {
     return [self modelFilesForDescriptor:def];
 }
 
+- (BOOL)modelUsesDirectory:(ASRModelDescriptor *)model {
+    return model.engineKind == ASREngineKindMoonshine || model.engineKind == ASREngineKindShruti;
+}
+
 - (ModelFiles *)modelFilesForDescriptor:(ASRModelDescriptor *)model {
     NSURL *asrURL = [self localURLForModel:model];
     if (model.engineKind == ASREngineKindTinyASR) {
         NSURL *vadURL = [_modelsDirectory URLByAppendingPathComponent:@"silero_vad.onnx"];
         NSURL *paraURL = [_modelsDirectory URLByAppendingPathComponent:@"tinypar.tpar"];
         return [[ModelFiles alloc] initWithAsrURL:asrURL vadURL:vadURL paraURL:paraURL];
+    }
+    if (model.engineKind == ASREngineKindMoonshine) {
+        NSArray<NSString *> *names = @[@"encoder_model_quantized.onnx", @"decoder_model_quantized.onnx", @"tokenizer.json"];
+        NSMutableArray<NSURL *> *urls = [NSMutableArray array];
+        for (NSString *name in names) [urls addObject:[asrURL URLByAppendingPathComponent:name]];
+        return [[ModelFiles alloc] initWithModelDirectoryURL:asrURL requiredFileURLs:urls];
+    }
+    if (model.engineKind == ASREngineKindShruti) {
+        NSArray<NSString *> *names = @[@"frontend.onnx", @"encoder.onnx", @"decoder.onnx", @"shruti.json"];
+        NSMutableArray<NSURL *> *urls = [NSMutableArray array];
+        for (NSString *name in names) [urls addObject:[asrURL URLByAppendingPathComponent:name]];
+        return [[ModelFiles alloc] initWithModelDirectoryURL:asrURL requiredFileURLs:urls];
     }
     return [[ModelFiles alloc] initWithAsrURL:asrURL vadURL:nil paraURL:nil];
 }
@@ -164,6 +201,29 @@ didFinishDownloadingToURL:(NSURL *)location {
 }
 
 - (NSArray<ModelArtifactSpec *> *)artifactSpecsForModel:(ASRModelDescriptor *)model {
+    if (model.engineKind == ASREngineKindMoonshine) {
+        NSString *base = model.remoteURLString;
+        NSArray<NSString *> *names = @[@"encoder_model_quantized.onnx", @"decoder_model_quantized.onnx", @"tokenizer.json"];
+        NSArray<NSNumber *> *sizes = @[@7937661, @19808496, @3761754];
+        NSMutableArray<ModelArtifactSpec *> *specs = [NSMutableArray array];
+        for (NSUInteger i = 0; i < names.count; i++) {
+            NSString *remote = [base stringByAppendingFormat:@"/%@%@", (i < 2 ? @"onnx/" : @""), names[i]];
+            [specs addObject:[self specWithURL:remote filename:names[i] bytes:sizes[i].longLongValue]];
+        }
+        return specs;
+    }
+    if (model.engineKind == ASREngineKindShruti) {
+        NSString *base = model.remoteURLString;
+        NSArray<NSString *> *names = @[@"frontend.onnx", @"encoder.onnx", @"decoder.onnx", @"shruti.json"];
+        NSArray<NSNumber *> *sizes = @[@911143, @10604825, @20480122, @94153];
+        NSMutableArray<ModelArtifactSpec *> *specs = [NSMutableArray array];
+        for (NSUInteger i = 0; i < names.count; i++) {
+            NSString *remote = [base stringByAppendingFormat:@"/%@", names[i]];
+            [specs addObject:[self specWithURL:remote filename:names[i] bytes:sizes[i].longLongValue]];
+        }
+        return specs;
+    }
+
     ModelArtifactSpec *mainSpec = [[ModelArtifactSpec alloc] init];
     mainSpec.remoteURLString = model.remoteURLString;
     mainSpec.localFilename = model.localFilename;
@@ -313,8 +373,9 @@ didFinishDownloadingToURL:(NSURL *)location {
         completion(files, nil);
         return;
     }
+    NSURL *targetDir = [self modelUsesDirectory:model] ? [self localURLForModel:model] : self.modelsDirectory;
     [self downloadArtifactSpecs:[self artifactSpecsForModel:model]
-                    toDirectory:self.modelsDirectory
+                    toDirectory:targetDir
                    readyMessage:@"Models ready"
                        progress:progress
                      completion:^(NSError * _Nullable error) {

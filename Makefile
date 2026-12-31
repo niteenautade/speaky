@@ -13,7 +13,7 @@ CXX := clang++
 ARCH_FLAGS := -arch $(ARCH) -mmacosx-version-min=$(MIN_MACOS)
 OBJC_FLAGS := -fobjc-arc -O2 -Wall -Wextra -Wno-unused-parameter $(ARCH_FLAGS)
 OBJCXX_FLAGS := $(OBJC_FLAGS) -std=c++17
-INCLUDES := -Isrc -Ivendor/tinyasr/include -Ivendor/speaky_cleanup/include -Ivendor/whisper.cpp/include -Ivendor/whisper.cpp/ggml/include
+INCLUDES := -Isrc -Ivendor/tinyasr/include -Ivendor/speaky_cleanup/include -Ivendor/whisper.cpp/include -Ivendor/whisper.cpp/ggml/include -Ivendor/onnxruntime/include
 
 # Reuse default target/release/libtinyasr.a on native host if already built,
 # otherwise build per-target so universal x86_64 + arm64 builds stay clean.
@@ -56,6 +56,10 @@ LDFLAGS := $(ARCH_FLAGS) -L$(TINYASR_DIR) -ltinyasr \
 	-framework Accelerate -framework AppKit -framework AVFoundation -framework AudioToolbox \
 	-framework CoreGraphics -framework ApplicationServices -framework Carbon -framework QuartzCore \
 	-framework ServiceManagement \
+	-Lvendor/onnxruntime/lib -lonnxruntime \
+	-Wl,-rpath,@executable_path/../Frameworks \
+	-Wl,-rpath,@loader_path/../vendor/onnxruntime/lib \
+	-Wl,-rpath,@loader_path/../../vendor/onnxruntime/lib \
 	-Wl,-dead_strip
 
 BUILD_DIR := build
@@ -79,11 +83,13 @@ CORE_SRCS := \
 	src/AudioResampler.m \
 	src/AudioGainProcessor.m
 
-CORE_CXX_SRCS := \
-	src/WhisperASREngine.mm
+APP_CXX_SRCS := \
+	src/WhisperASREngine.mm \
+	src/ShrutiASREngine.mm
 
 APP_SRCS := \
 	$(CORE_SRCS) \
+	src/MoonshineASREngine.m \
 	src/AudioCapture.m \
 	src/TextInjector.m \
 	src/PermissionManager.m \
@@ -96,8 +102,10 @@ APP_SRCS := \
 	src/AppDelegate.m \
 	src/main.m
 
-APP_OBJS := $(patsubst src/%.m,$(OBJ_DIR)/%.o,$(APP_SRCS)) $(patsubst src/%.mm,$(OBJ_DIR)/%.mm.o,$(CORE_CXX_SRCS))
-CORE_OBJS := $(patsubst src/%.m,$(OBJ_DIR)/%.o,$(CORE_SRCS)) $(patsubst src/%.mm,$(OBJ_DIR)/%.mm.o,$(CORE_CXX_SRCS))
+APP_OBJS := $(patsubst src/%.m,$(OBJ_DIR)/%.o,$(APP_SRCS)) $(patsubst src/%.mm,$(OBJ_DIR)/%.mm.o,$(APP_CXX_SRCS))
+CORE_OBJS := $(patsubst src/%.m,$(OBJ_DIR)/%.o,$(CORE_SRCS))
+CORE_CXX_OBJS := $(patsubst src/%.mm,$(OBJ_DIR)/%.mm.o,$(APP_CXX_SRCS))
+TEST_OBJS := $(CORE_OBJS) $(filter-out $(OBJ_DIR)/ShrutiASREngine.mm.o,$(CORE_CXX_OBJS))
 
 .PHONY: all app test clean tinyasr whisper install dmg
 
@@ -141,7 +149,7 @@ app: $(BUILD_DIR)/Speaky-$(ARCH)
 
 test: $(TINYASR_LIB) $(CLEANUP_LIB) $(WHISPER_LIB) $(CORE_OBJS) tests/test_main.m
 	@mkdir -p $(BUILD_DIR)
-	$(CXX) $(OBJC_FLAGS) $(INCLUDES) $(CORE_OBJS) tests/test_main.m $(LDFLAGS) -o $(BUILD_DIR)/test_runner
+	$(CXX) $(OBJC_FLAGS) $(INCLUDES) $(TEST_OBJS) tests/test_main.m $(filter-out -Lvendor/onnxruntime/lib -lonnxruntime,$(LDFLAGS)) -o $(BUILD_DIR)/test_runner
 	$(BUILD_DIR)/test_runner
 
 install:

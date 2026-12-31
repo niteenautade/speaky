@@ -8,11 +8,14 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, strong, readonly) NSURL *asrURL;
 @property (nonatomic, strong, readonly, nullable) NSURL *vadURL;
 @property (nonatomic, strong, readonly, nullable) NSURL *paraURL;
+@property (nonatomic, strong, readonly, nullable) NSURL *modelDirectoryURL;
 @property (nonatomic, assign, readonly) BOOL allExist;
 
 - (instancetype)initWithAsrURL:(NSURL *)asrURL
                         vadURL:(nullable NSURL *)vadURL
                        paraURL:(nullable NSURL *)paraURL;
+- (instancetype)initWithModelDirectoryURL:(NSURL *)modelDirectoryURL
+                         requiredFileURLs:(NSArray<NSURL *> *)requiredFileURLs;
 @end
 
 typedef void (^ModelDownloadProgressBlock)(double fraction, NSString *status);

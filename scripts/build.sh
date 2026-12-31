@@ -31,10 +31,14 @@ fi
 
 echo "==> [2/2] Packaging $APP_DIR..."
 rm -rf "$APP_DIR" "$ROOT_DIR/build/TinyASR Handy.app"
-mkdir -p "$MACOS_DIR" "$RESOURCES_DIR"
+mkdir -p "$MACOS_DIR" "$RESOURCES_DIR" "$CONTENTS_DIR/Frameworks"
 cp "$ROOT_DIR/build/Speaky" "$MACOS_DIR/Speaky"
 if [ -f "$ROOT_DIR/assets/AppIcon.icns" ]; then
   cp "$ROOT_DIR/assets/AppIcon.icns" "$RESOURCES_DIR/AppIcon.icns"
+fi
+if [ -f "$ROOT_DIR/vendor/onnxruntime/lib/libonnxruntime.1.16.3.dylib" ]; then
+  cp "$ROOT_DIR/vendor/onnxruntime/lib/libonnxruntime.1.16.3.dylib" "$CONTENTS_DIR/Frameworks/libonnxruntime.1.16.3.dylib"
+  codesign --force --sign - "$CONTENTS_DIR/Frameworks/libonnxruntime.1.16.3.dylib" >/dev/null 2>&1 || true
 fi
 
 cat > "$CONTENTS_DIR/Info.plist" << EOF
@@ -76,7 +80,7 @@ EOF
 
 # Sign with identifier-based designated requirement so Accessibility & Microphone
 # permissions survive rebuilds without changing CDHash requirements.
-codesign --force --deep --sign - -r='designated => identifier "com.speaky.app"' "$APP_DIR" >/dev/null 2>&1 || true
+codesign --force --sign - -r='designated => identifier "com.speaky.app"' "$APP_DIR" >/dev/null 2>&1 || true
 
 APP_SIZE="$(du -sh "$APP_DIR" | awk '{print $1}')"
 BIN_SIZE="$(ls -lh "$MACOS_DIR/Speaky" | awk '{print $5}')"

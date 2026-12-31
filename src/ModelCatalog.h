@@ -5,6 +5,8 @@ NS_ASSUME_NONNULL_BEGIN
 typedef NS_ENUM(NSInteger, ASREngineKind) {
     ASREngineKindTinyASR = 0,
     ASREngineKindWhisperCpp = 1,
+    ASREngineKindMoonshine = 2,
+    ASREngineKindShruti = 3,
 };
 
 @interface ASRModelDescriptor : NSObject

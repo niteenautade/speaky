@@ -20,7 +20,12 @@
         _modelID = [modelID copy];
         _displayName = [displayName copy];
         _engineKind = engineKind;
-        _engineLabel = (engineKind == ASREngineKindTinyASR) ? @"tinyasr" : @"whisper.cpp";
+        switch (engineKind) {
+            case ASREngineKindTinyASR: _engineLabel = @"tinyasr"; break;
+            case ASREngineKindWhisperCpp: _engineLabel = @"whisper.cpp"; break;
+            case ASREngineKindMoonshine: _engineLabel = @"moonshine"; break;
+            case ASREngineKindShruti: _engineLabel = @"shruti-onnx"; break;
+        }
         _languageCode = [languageCode copy];
         _languageSummary = [languageSummary copy];
         _remoteURLString = [remoteURLString copy];
@@ -176,6 +181,34 @@
                                   speedTierSummary:@"Accurate / Slower"
                                    accuracySummary:@"~96.8% (Highest)"
                                     accuracyDetail:@"3.2% WER (LibriSpeech clean)"],
+
+            [[ASRModelDescriptor alloc] initWithID:@"moonshine-tiny-q8"
+                                       displayName:@"Moonshine Tiny (Q8)"
+                                        engineKind:ASREngineKindMoonshine
+                                      languageCode:@"en"
+                                   languageSummary:@"English"
+                                   remoteURLString:@"https://huggingface.co/onnx-community/moonshine-tiny-ONNX/resolve/main"
+                                     localFilename:@"moonshine-tiny-q8"
+                                         isGzipped:NO
+                                         sizeBytes:31507911
+                           estimatedRealtimeFactor:3.0
+                                  speedTierSummary:@"Moderate"
+                                   accuracySummary:@"~90% (Good)"
+                                    accuracyDetail:@"Moonshine Tiny Q8 ONNX (encoder + decoder + tokenizer) • English"],
+
+            [[ASRModelDescriptor alloc] initWithID:@"shruti-hi"
+                                       displayName:@"Shruti Hindi"
+                                        engineKind:ASREngineKindShruti
+                                      languageCode:@"hi"
+                                   languageSummary:@"Hindi, English, Hinglish"
+                                   remoteURLString:@"https://huggingface.co/udgamlabs/Shruti-ONNX/resolve/main/hi/onnx"
+                                     localFilename:@"shruti-hi"
+                                         isGzipped:NO
+                                         sizeBytes:32090243
+                           estimatedRealtimeFactor:4.0
+                                  speedTierSummary:@"Moderate"
+                                   accuracySummary:@"Good (Hindi)"
+                                    accuracyDetail:@"Shruti Hindi 55M ONNX • 20.1% FLEURS / 20.5% Monsoon WER • Hindi, English, Hinglish"],
 
             [[ASRModelDescriptor alloc] initWithID:@"tinyasr-fr-de"
                                        displayName:@"TinyASR French / German"

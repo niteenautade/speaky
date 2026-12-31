@@ -17,7 +17,7 @@ Grab the latest universal `.dmg` installer from [GitHub Releases](https://github
 
 - **Option (`⌥`) Push-to-Talk**: Hold `Option` to speak, release to insert punctuated text at your cursor.
 - **Shortcut-Safe**: Pressing another key (e.g. `⌥⌫`, `⌥←`) or another modifier while holding `Option` immediately cancels dictation so normal macOS shortcuts keep working.
-- **Multi-Model Catalog (Settings → Models)**: Search, download, switch, benchmark, and delete open-source ASR models (`tinyasr` INT4 Zipformer and `whisper.cpp` GGML models) with **Size** and **Speed (`× realtime`)** displayed.
+- **Multi-Model Catalog (Settings → Models)**: Search, download, switch, benchmark, and delete open-source ASR models (`tinyasr` INT4 Zipformer, `whisper.cpp` GGML, **Moonshine Tiny Q8** English ONNX, and **Shruti Hindi** Hindi/English/Hinglish ONNX) with **Size**, **Accuracy**, and **Speed (`× realtime`)** displayed.
 - **Full Live Transcript Pill**: Auto-expanding, scrollable floating HUD pill that displays the complete live transcript while speaking long sentences.
 - **Adaptive Speech Gain**: Built-in DC filter + automatic gain control (`Auto Gain` / `Extra Boost (+26 dB)`) for soft-spoken voices and quiet microphones.
 - **Custom Dictionary (Settings → Dictionary)**: Add custom names, jargon, or `"Misheard → Correct"` rules to bias ASR decoding (`tinyasr` context biasing + `whisper.cpp` prompt) and auto-correct live & final transcripts.

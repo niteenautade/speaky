@@ -21,6 +21,7 @@
 #import "TranscriptParser.h"
 #import "WordDictionary.h"
 #import "whisper.h"
+#import "speaky_cleanup.h"
 
 static NSData *GzipCompress(NSData *input) {
     z_stream stream;
@@ -231,6 +232,8 @@ static void TestModelCatalogAndWhisperLinkage(void) {
 
     BOOL sawTinyASR = NO;
     BOOL sawWhisper = NO;
+    BOOL sawMoonshine = NO;
+    BOOL sawShruti = NO;
     for (ASRModelDescriptor *m in models) {
         assert(m.modelID.length > 0);
         assert(m.displayName.length > 0);
@@ -238,8 +241,49 @@ static void TestModelCatalogAndWhisperLinkage(void) {
         assert(m.estimatedRealtimeFactor > 0.0);
         if (m.engineKind == ASREngineKindTinyASR) sawTinyASR = YES;
         if (m.engineKind == ASREngineKindWhisperCpp) sawWhisper = YES;
+        if (m.engineKind == ASREngineKindMoonshine) sawMoonshine = YES;
+        if (m.engineKind == ASREngineKindShruti) sawShruti = YES;
     }
-    assert(sawTinyASR && sawWhisper);
+    assert(sawTinyASR && sawWhisper && sawMoonshine && sawShruti);
+
+    ASRModelDescriptor *moonshine = [ModelCatalog modelWithID:@"moonshine-tiny-q8"];
+    ASRModelDescriptor *shruti = [ModelCatalog modelWithID:@"shruti-hi"];
+    assert(moonshine != nil && shruti != nil);
+    assert([moonshine.engineLabel isEqualToString:@"moonshine"]);
+    assert([shruti.engineLabel isEqualToString:@"shruti-onnx"]);
+    assert([shruti.languageCode isEqualToString:@"hi"]);
+
+    NSURL *storeRoot = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:@"speaky-modelstore-tests"]];
+    [[NSFileManager defaultManager] removeItemAtURL:storeRoot error:nil];
+    ModelStore *testStore = [[ModelStore alloc] initWithModelsDirectory:storeRoot];
+    assert(![testStore isModelDownloaded:moonshine]);
+    assert(![testStore isModelDownloaded:shruti]);
+    ModelFiles *mFiles = [testStore modelFilesForDescriptor:moonshine];
+    assert(mFiles.modelDirectoryURL != nil);
+    assert([mFiles.modelDirectoryURL.lastPathComponent isEqualToString:@"moonshine-tiny-q8"]);
+    assert(!mFiles.allExist);
+    NSURL *mDir = [testStore localURLForModel:moonshine];
+    [[NSFileManager defaultManager] createDirectoryAtURL:mDir withIntermediateDirectories:YES attributes:nil error:nil];
+    for (NSString *name in @[@"encoder_model_quantized.onnx", @"decoder_model_quantized.onnx", @"tokenizer.json"]) {
+        [[name dataUsingEncoding:NSUTF8StringEncoding] writeToURL:[mDir URLByAppendingPathComponent:name] atomically:YES];
+    }
+    assert([testStore isModelDownloaded:moonshine]);
+    assert([[testStore modelFilesForDescriptor:moonshine] allExist]);
+    assert([testStore deleteModel:moonshine error:nil]);
+    assert(![testStore isModelDownloaded:moonshine]);
+
+    NSURL *sDir = [testStore localURLForModel:shruti];
+    [[NSFileManager defaultManager] createDirectoryAtURL:sDir withIntermediateDirectories:YES attributes:nil error:nil];
+    for (NSString *name in @[@"frontend.onnx", @"encoder.onnx", @"decoder.onnx"]) {
+        [[name dataUsingEncoding:NSUTF8StringEncoding] writeToURL:[sDir URLByAppendingPathComponent:name] atomically:YES];
+    }
+    assert(![testStore isModelDownloaded:shruti]);
+    [[@"{}" dataUsingEncoding:NSUTF8StringEncoding] writeToURL:[sDir URLByAppendingPathComponent:@"shruti.json"] atomically:YES];
+    assert([testStore isModelDownloaded:shruti]);
+    assert([testStore deleteModel:shruti error:nil]);
+    [[NSFileManager defaultManager] removeItemAtURL:storeRoot error:nil];
+
+    assert(speaky_moonshine_load("/nonexistent/moonshine-model-dir") == NULL);
 
     assert([[ASRModelDescriptor formatBytes:32201841] isEqualToString:@"32.2 MB"]);
     assert([[ASRModelDescriptor formatBytes:487601967] isEqualToString:@"488 MB"]);
