@@ -176,9 +176,7 @@
     box-shadow: inset 0 0 0 4px #c9a67f;
   }
   .reel.r1 { background: conic-gradient(from 0deg, #4a3a2a 0 22%, #2e251b 22% 50%, #4a3a2a 50% 72%, #2e251b 72% 100%); }
-  .is-rec .reel { animation: reel 1.1s linear infinite; }
-  .is-rec .reel.r1 { animation-duration: 0.66s; animation-direction: reverse; }
-  @keyframes reel { to { transform: rotate(360deg); } }
+  .reel.r1 { transform: rotate(32deg); }
 
   .gauge { flex: 1; min-width: 0; }
   .counter {
@@ -192,27 +190,22 @@
   .state-line { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; border-top: 1px solid var(--rule-dark); padding-top: 14px; }
   .lamp {
     width: 11px; height: 11px; border-radius: 50%; flex: none;
-    background: #6b6457; box-shadow: 0 0 0 3px rgba(107,100,87,0.2);
+    background: var(--rec); box-shadow: 0 0 0 3px rgba(255,74,46,0.25);
   }
-  .is-rec .lamp { background: var(--rec); box-shadow: 0 0 0 3px rgba(255,74,46,0.25); animation: lamp 0.9s ease-in-out infinite; }
-  @keyframes lamp { 50% { opacity: 0.35; } }
   .state-text {
     font-size: 12px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase;
-    font-stretch: 112%; color: var(--on-shell-2);
+    font-stretch: 112%; color: var(--rec);
   }
-  .is-rec .state-text { color: var(--rec); }
   .wave { display: flex; align-items: center; gap: 3px; height: 22px; margin-left: auto; }
-  .wave i { display: block; width: 3px; height: 100%; border-radius: 2px; background: #5a5347; transform-origin: center; transform: scaleY(0.28); }
-  .is-rec .wave i { background: var(--paper); animation: wave 0.7s ease-in-out infinite alternate; }
-  .is-rec .wave i:nth-child(1) { animation-delay: -0.1s; }
-  .is-rec .wave i:nth-child(2) { animation-delay: -0.42s; }
-  .is-rec .wave i:nth-child(3) { animation-delay: -0.26s; }
-  .is-rec .wave i:nth-child(4) { animation-delay: -0.58s; }
-  .is-rec .wave i:nth-child(5) { animation-delay: -0.04s; }
-  .is-rec .wave i:nth-child(6) { animation-delay: -0.36s; }
-  .is-rec .wave i:nth-child(7) { animation-delay: -0.18s; }
-  .is-rec .wave i:nth-child(8) { animation-delay: -0.5s; }
-  @keyframes wave { from { transform: scaleY(0.22); } to { transform: scaleY(1); } }
+  .wave i { display: block; width: 3px; height: 100%; border-radius: 2px; background: var(--paper); transform-origin: center; }
+  .wave i:nth-child(1) { transform: scaleY(0.32); }
+  .wave i:nth-child(2) { transform: scaleY(0.66); }
+  .wave i:nth-child(3) { transform: scaleY(0.9); }
+  .wave i:nth-child(4) { transform: scaleY(0.48); }
+  .wave i:nth-child(5) { transform: scaleY(1); }
+  .wave i:nth-child(6) { transform: scaleY(0.72); }
+  .wave i:nth-child(7) { transform: scaleY(0.4); }
+  .wave i:nth-child(8) { transform: scaleY(0.82); }
 
   /* paper label strip carrying the live transcript */
   .strip {
@@ -227,9 +220,9 @@
   .transcript {
     font-size: clamp(20px, 2.3vw, 32px); font-weight: 650; font-stretch: 96%;
     letter-spacing: -0.02em; line-height: 1.2; color: var(--ink);
-    padding-left: 4px; min-height: 2.4em; overflow-wrap: anywhere;
+    padding-left: 4px; overflow-wrap: anywhere;
   }
-  .is-rec .transcript .caret {
+  .transcript .caret {
     display: inline-block; width: 0.34em; height: 0.95em; background: var(--rec);
     vertical-align: -0.1em; margin-left: 0.08em;
   }
@@ -241,13 +234,8 @@
     margin-top: clamp(14px, 1.8vw, 20px);
     display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
   }
-  .key.hold { min-width: 210px; }
-  .key.hold kbd {
-    font-family: inherit; font-size: 15px; font-weight: 800;
-    background: rgba(23,20,15,0.14); border: 1px solid rgba(23,20,15,0.35);
-    border-radius: 5px; padding: 2px 7px;
-  }
-  .deck-note { font-size: 12.5px; color: var(--on-shell-2); margin-left: auto; max-width: 34ch; }
+  .deck-note { font-size: 12.5px; color: var(--on-shell-2); margin-left: auto; max-width: 42ch; }
+  .deck-note b { color: var(--on-shell); font-weight: 700; }
 
   .facts {
     margin-top: clamp(30px, 3.4vw, 44px);
@@ -382,7 +370,7 @@
       <h1 class="display">Hold Option.<br><span class="dim">Speak.</span></h1>
       <p class="lede">Push-to-talk dictation for macOS that runs entirely on your Mac. Open-source speech models, no cloud, no accounts, no audio leaving the machine.</p>
 
-      <div class="deck" id="deck">
+      <div class="deck" role="img" aria-label="The Speaky recorder: tape counter at 0034, red recording lamp lit, waveform active, and a paper label showing the live transcript 'the quarterly revenue increased by twelve percent'.">
         <div class="deck-top">
           <div class="transport">
             <div class="tape-row">
@@ -391,13 +379,13 @@
                 <span class="reel r1"></span>
               </div>
               <div class="gauge">
-                <div class="counter" id="counter" aria-hidden="true">0000</div>
+                <div class="counter" aria-hidden="true">0034</div>
                 <span class="plate-label">Tape counter</span>
               </div>
             </div>
             <div class="state-line">
               <span class="lamp" aria-hidden="true"></span>
-              <span class="state-text" id="status" role="status" aria-live="polite">Offline · Ready</span>
+              <span class="state-text">Listening · On-device</span>
               <span class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
             </div>
           </div>
@@ -407,7 +395,7 @@
               <span class="plate-label">Label · Live transcript</span>
               <em>on-device · nothing uploaded</em>
             </div>
-            <p class="transcript" id="transcript" aria-label="Example live transcript: the quarterly revenue increased by twelve percent">the quarterly revenue increased by twelve percent</p>
+            <p class="transcript">the quarterly revenue increased by twelve percent<span class="caret" aria-hidden="true"></span></p>
             <div class="strip-foot">
               <span><b>Model:</b> TinyASR English+ · 45× realtime</span>
               <span><b>Target:</b> wherever your cursor is</span>
@@ -416,15 +404,12 @@
         </div>
 
         <div class="deck-keys">
-          <button class="key rec hold" id="recKey" type="button" aria-pressed="false">
-            <kbd>⌥</kbd> Hold to record
-          </button>
-          <a class="key paper" href="https://github.com/niteenautade/speaky/releases/latest">
+          <a class="key rec" href="https://github.com/niteenautade/speaky/releases/latest">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
             Download for macOS
           </a>
           <a class="key bare" href="https://github.com/niteenautade/speaky">View on GitHub</a>
-          <p class="deck-note">Try it: hold the <b>⌥</b> key (or the button) to watch the transport run. On release, the text lands at your cursor.</p>
+          <p class="deck-note">This is what Speaky shows on your Mac while you hold <b>⌥</b> and speak. Recording happens in the app, not in this browser.</p>
         </div>
       </div>
 
@@ -638,110 +623,6 @@
   </div>
 </footer>
 
-<script>
-(function () {
-  var deck = document.getElementById('deck');
-  var key = document.getElementById('recKey');
-  var statusEl = document.getElementById('status');
-  var counterEl = document.getElementById('counter');
-  var transcriptEl = document.getElementById('transcript');
-  var fullText = transcriptEl.textContent;
-  var words = fullText.split(' ');
-  var recording = false;
-  var cancelled = false;
-  var tick = null;
-  var count = 0;
-  var shown = words.length;
-  var resetTimer = null;
-
-  function render() {
-    counterEl.textContent = String(count).padStart(4, '0');
-    if (shown >= words.length) {
-      transcriptEl.textContent = fullText;
-    } else {
-      transcriptEl.textContent = words.slice(0, shown).join(' ') + (shown ? ' ' : '');
-      var caret = document.createElement('span');
-      caret.className = 'caret';
-      caret.setAttribute('aria-hidden', 'true');
-      transcriptEl.appendChild(caret);
-    }
-  }
-
-  function start() {
-    if (recording) return;
-    clearTimeout(resetTimer);
-    recording = true;
-    cancelled = false;
-    count = 0;
-    shown = 0;
-    deck.classList.add('is-rec');
-    key.setAttribute('aria-pressed', 'true');
-    statusEl.textContent = 'Recording';
-    tick = setInterval(function () {
-      count += 1;
-      if (shown < words.length) shown += 1;
-      render();
-    }, 170);
-    render();
-  }
-
-  function stop(ok) {
-    if (!recording) return;
-    recording = false;
-    clearInterval(tick);
-    deck.classList.remove('is-rec');
-    key.setAttribute('aria-pressed', 'false');
-    if (ok && !cancelled) {
-      shown = words.length;
-      render();
-      statusEl.textContent = 'Transcribed · Inserted at cursor';
-    } else {
-      shown = words.length;
-      render();
-      statusEl.textContent = 'Cancelled · Shortcut kept';
-    }
-    resetTimer = setTimeout(function () {
-      statusEl.textContent = 'Offline · Ready';
-      count = 0;
-      shown = words.length;
-      render();
-    }, 2400);
-  }
-
-  // Hold Option to record; any other key while Option is down cancels, like the app.
-  window.addEventListener('keydown', function (e) {
-    if (e.key === 'Alt' && !e.repeat) { start(); return; }
-    if (recording && e.altKey && e.key !== 'Alt') { cancelled = true; stop(false); }
-  });
-  window.addEventListener('keyup', function (e) {
-    if (e.key === 'Alt') stop(true);
-  });
-  window.addEventListener('blur', function () { stop(false); });
-
-  // Pointer hold on the record key.
-  key.addEventListener('pointerdown', function (e) {
-    e.preventDefault();
-    key.setPointerCapture && key.setPointerCapture(e.pointerId);
-    start();
-  });
-  key.addEventListener('pointerup', function () { stop(true); });
-  key.addEventListener('pointercancel', function () { stop(false); });
-  key.addEventListener('contextmenu', function (e) { e.preventDefault(); });
-
-  // Keyboard activation of the button (Enter or Space) toggles a short demo pass.
-  key.addEventListener('keydown', function (e) {
-    if (e.key === 'Enter' || e.key === ' ') {
-      e.preventDefault();
-      if (!recording) {
-        start();
-        setTimeout(function () { stop(true); }, 1500);
-      }
-    }
-  });
-
-  render();
-})();
-</script>
 
 </body>
 </html>
