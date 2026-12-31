@@ -1,0 +1,43 @@
+#import <Foundation/Foundation.h>
+
+NS_ASSUME_NONNULL_BEGIN
+
+typedef NS_ENUM(NSInteger, OptionKeyChoice) {
+    OptionKeyChoiceEither = 0,
+    OptionKeyChoiceRightOnly = 1,
+    OptionKeyChoiceLeftOnly = 2,
+};
+
+typedef NS_ENUM(NSInteger, TextInsertMode) {
+    TextInsertModeDirectTyping = 0,
+    TextInsertModeClipboardPaste = 1,
+};
+
+typedef NS_ENUM(NSInteger, MicGainMode) {
+    MicGainModeAuto = 0,
+    MicGainModeHighBoost = 1,
+    MicGainModeOff = 2,
+};
+
+@interface AppSettings : NSObject
+
+@property (nonatomic, assign) OptionKeyChoice optionKeyChoice;
+@property (nonatomic, assign) TextInsertMode textInsertMode;
+@property (nonatomic, assign) BOOL showFloatingHUD;
+@property (nonatomic, assign) BOOL playFeedbackSounds;
+@property (nonatomic, assign) uint32_t beamWidth;
+@property (nonatomic, assign) MicGainMode micGainMode;
+@property (nonatomic, copy, nullable) NSString *preferredInputDeviceUID;
+@property (nonatomic, copy) NSString *selectedModelID;
+
+- (double)measuredRealtimeFactorForModelID:(NSString *)modelID;
+- (void)setMeasuredRealtimeFactor:(double)rtf forModelID:(NSString *)modelID;
+
+- (instancetype)initWithUserDefaults:(NSUserDefaults *)defaults;
++ (NSString *)displayNameForOptionKeyChoice:(OptionKeyChoice)choice;
++ (NSString *)displayNameForTextInsertMode:(TextInsertMode)mode;
++ (NSString *)displayNameForMicGainMode:(MicGainMode)mode;
+
+@end
+
+NS_ASSUME_NONNULL_END

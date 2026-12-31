@@ -1,0 +1,40 @@
+#import <Foundation/Foundation.h>
+#import "ModelCatalog.h"
+
+NS_ASSUME_NONNULL_BEGIN
+
+@interface ModelFiles : NSObject
+@property (nonatomic, strong, readonly) NSURL *asrURL;
+@property (nonatomic, strong, readonly, nullable) NSURL *vadURL;
+@property (nonatomic, strong, readonly, nullable) NSURL *paraURL;
+@property (nonatomic, assign, readonly) BOOL allExist;
+
+- (instancetype)initWithAsrURL:(NSURL *)asrURL
+                        vadURL:(nullable NSURL *)vadURL
+                       paraURL:(nullable NSURL *)paraURL;
+@end
+
+typedef void (^ModelDownloadProgressBlock)(double fraction, NSString *status);
+typedef void (^ModelDownloadCompletionBlock)(ModelFiles * _Nullable files, NSError * _Nullable error);
+
+@interface ModelStore : NSObject
+
+@property (nonatomic, strong, readonly) NSURL *modelsDirectory;
+@property (nonatomic, strong, readonly) ModelFiles *modelFiles;
+
+- (instancetype)initWithModelsDirectory:(nullable NSURL *)modelsDirectory;
+- (BOOL)isModelDownloaded:(ASRModelDescriptor *)model;
+- (NSURL *)localURLForModel:(ASRModelDescriptor *)model;
+- (ModelFiles *)modelFilesForDescriptor:(ASRModelDescriptor *)model;
+- (BOOL)deleteModel:(ASRModelDescriptor *)model error:(NSError * _Nullable * _Nullable)error;
+
+- (void)ensureModelsAvailableWithProgress:(ModelDownloadProgressBlock)progress
+                               completion:(ModelDownloadCompletionBlock)completion;
+
+- (void)ensureModelAvailable:(ASRModelDescriptor *)model
+                    progress:(ModelDownloadProgressBlock)progress
+                  completion:(ModelDownloadCompletionBlock)completion;
+
+@end
+
+NS_ASSUME_NONNULL_END

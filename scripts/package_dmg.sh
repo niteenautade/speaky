@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+VERSION="1.0.0"
+APP_SRC="$ROOT_DIR/build/Speaky.app"
+STAGING_DIR="$ROOT_DIR/build/dmg-staging"
+DMG_PATH="$ROOT_DIR/build/Speaky-$VERSION.dmg"
+
+"$ROOT_DIR/scripts/build.sh"
+
+echo "==> Creating drag-and-drop installer $DMG_PATH..."
+rm -rf "$STAGING_DIR" "$DMG_PATH"
+mkdir -p "$STAGING_DIR"
+ditto "$APP_SRC" "$STAGING_DIR/Speaky.app"
+ln -s /Applications "$STAGING_DIR/Applications"
+
+hdiutil create \
+  -volname "Speaky" \
+  -srcfolder "$STAGING_DIR" \
+  -ov \
+  -format UDZO \
+  "$DMG_PATH" >/dev/null
+
+rm -rf "$STAGING_DIR"
+hdiutil verify "$DMG_PATH" >/dev/null
+echo "Created installer DMG: $DMG_PATH ($(ls -lh "$DMG_PATH" | awk '{print $5}'))"

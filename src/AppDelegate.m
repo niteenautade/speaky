@@ -1,0 +1,570 @@
+#import "AppDelegate.h"
+#import "ASREngine.h"
+#import "AppLogger.h"
+#import "AppSettings.h"
+#import "AudioCapture.h"
+#import "FloatingHUD.h"
+#import "ModelCatalog.h"
+#import "ModelStore.h"
+#import "OptionKeyMonitor.h"
+#import "PermissionManager.h"
+#import "SettingsWindowController.h"
+#import "StatusBarController.h"
+#import "TextInjector.h"
+#import "TinyASREngine.h"
+#import "WhisperASREngine.h"
+#import <AVFoundation/AVFoundation.h>
+#import <QuartzCore/QuartzCore.h>
+
+@implementation AppDelegate {
+    AppSettings *_settings;
+    ModelStore *_modelStore;
+    PermissionManager *_permissions;
+    AudioCapture *_audioCapture;
+    FloatingHUDController *_hud;
+    StatusBarController *_statusBar;
+    SettingsWindowController *_settingsWindow;
+    OptionKeyMonitor *_keyMonitor;
+
+    id<ASREngine> _engine;
+    ASRModelDescriptor *_activeModel;
+    BOOL _isRecording;
+    BOOL _isLoadingModels;
+    NSTimer *_permissionPollTimer;
+    float _latestLevel;
+    NSString *_latestPreview;
+    NSUInteger _capturedSampleBytes;
+    NSUInteger _capturedBuffers;
+}
+
+- (void)applicationDidFinishLaunching:(NSNotification *)notification {
+    TinyLog(@"Speaky launching (macOS %@)", [[NSProcessInfo processInfo] operatingSystemVersionString]);
+    _settings = [[AppSettings alloc] init];
+    _modelStore = [[ModelStore alloc] init];
+    _permissions = [[PermissionManager alloc] init];
+    _audioCapture = [[AudioCapture alloc] init];
+    _audioCapture.preferredDeviceUID = _settings.preferredInputDeviceUID;
+    _audioCapture.micGainMode = _settings.micGainMode;
+    _hud = [[FloatingHUDController alloc] init];
+    _statusBar = [[StatusBarController alloc] initWithSettings:_settings];
+    _keyMonitor = [[OptionKeyMonitor alloc] initWithChoice:_settings.optionKeyChoice];
+    _latestPreview = @"";
+    _activeModel = [ModelCatalog modelWithID:_settings.selectedModelID] ?: [ModelCatalog allModels].firstObject;
+
+    __weak typeof(self) weakSelf = self;
+    _statusBar.onSettingsChanged = ^{
+        __strong typeof(weakSelf) s = weakSelf;
+        if (!s) return;
+        s->_keyMonitor.optionKeyChoice = s->_settings.optionKeyChoice;
+        s->_audioCapture.preferredDeviceUID = s->_settings.preferredInputDeviceUID;
+        s->_audioCapture.micGainMode = s->_settings.micGainMode;
+        [s updatePermissionUI];
+    };
+    _statusBar.onOpenSettings = ^{
+        [weakSelf showSettingsWindow];
+    };
+    _statusBar.onRequestPermissions = ^{
+        [weakSelf promptAllPermissions];
+    };
+    _statusBar.onRetryModelDownload = ^{
+        [weakSelf loadActiveModel];
+    };
+    _keyMonitor.onAction = ^(OptionPTTAction action) {
+        [weakSelf handlePTTAction:action];
+    };
+
+    [self setupPermissionsAndMonitor];
+    [self loadActiveModel];
+}
+
+- (void)applicationWillTerminate:(NSNotification *)notification {
+    [_permissionPollTimer invalidate];
+    _permissionPollTimer = nil;
+    [_audioCapture stop];
+    [_keyMonitor stop];
+}
+
+- (void)setupPermissionsAndMonitor {
+    [_permissions requestMicrophonePermissionWithCompletion:^(BOOL granted) {
+        BOOL axTrusted = [self->_permissions promptAccessibilityPermissionIfNeeded];
+        BOOL monitorStarted = [self->_keyMonitor start];
+        TinyLog(@"Permissions: mic=%d ax=%d monitorStarted=%d fullTap=%d",
+                granted, axTrusted, monitorStarted, self->_keyMonitor.hasFullTap);
+        [self updatePermissionUI];
+        if (!self->_keyMonitor.hasFullTap) {
+            [self startPermissionPolling];
+        }
+    }];
+}
+
+- (void)promptAllPermissions {
+    [_permissions requestMicrophonePermissionWithCompletion:^(BOOL micOK) {
+        if (!micOK) {
+            [self->_permissions openMicrophoneSettings];
+        }
+        BOOL axOK = [self->_permissions promptAccessibilityPermissionIfNeeded];
+        if (!axOK) {
+            [self->_permissions openAccessibilitySettings];
+        }
+        if (axOK && !self->_keyMonitor.hasFullTap) {
+            [self->_keyMonitor start];
+        }
+        [self updatePermissionUI];
+        if (!self->_keyMonitor.hasFullTap) {
+            [self startPermissionPolling];
+        }
+    }];
+}
+
+- (void)startPermissionPolling {
+    [_permissionPollTimer invalidate];
+    __weak typeof(self) weakSelf = self;
+    _permissionPollTimer = [NSTimer scheduledTimerWithTimeInterval:1.0 repeats:YES block:^(NSTimer * _Nonnull timer) {
+        __strong typeof(weakSelf) s = weakSelf;
+        if (!s) return;
+        if (s->_permissions.hasAccessibilityPermission && !s->_keyMonitor.hasFullTap) {
+            BOOL ok = [s->_keyMonitor start];
+            TinyLog(@"Permission polling upgraded keyMonitor: started=%d fullTap=%d", ok, s->_keyMonitor.hasFullTap);
+        }
+        [s updatePermissionUI];
+        if (s->_keyMonitor.hasFullTap && s->_permissions.hasMicrophonePermission) {
+            [timer invalidate];
+            s->_permissionPollTimer = nil;
+        }
+    }];
+}
+
+- (void)showSettingsWindow {
+    if (!_settingsWindow) {
+        _settingsWindow = [[SettingsWindowController alloc] initWithSettings:_settings
+                                                                  modelStore:_modelStore];
+        __weak typeof(self) weakSelf = self;
+        _settingsWindow.onSettingsChanged = ^{
+            __strong typeof(weakSelf) s = weakSelf;
+            if (!s) return;
+            s->_keyMonitor.optionKeyChoice = s->_settings.optionKeyChoice;
+            s->_audioCapture.preferredDeviceUID = s->_settings.preferredInputDeviceUID;
+            s->_audioCapture.micGainMode = s->_settings.micGainMode;
+            [s->_statusBar syncSettingsUI];
+            [s updatePermissionUI];
+        };
+        _settingsWindow.onRequestPermissions = ^{
+            [weakSelf promptAllPermissions];
+        };
+        _settingsWindow.onReloadModels = ^{
+            [weakSelf loadActiveModel];
+        };
+        _settingsWindow.onSelectModel = ^(ASRModelDescriptor *model) {
+            [weakSelf switchToModel:model];
+        };
+        _settingsWindow.onDownloadModel = ^(ASRModelDescriptor *model) {
+            [weakSelf downloadModel:model activateWhenDone:NO];
+        };
+        _settingsWindow.onDeleteModel = ^(ASRModelDescriptor *model) {
+            [weakSelf deleteModel:model];
+        };
+        _settingsWindow.onBenchmarkActiveModel = ^{
+            [weakSelf benchmarkActiveModel];
+        };
+    }
+    [_settingsWindow refreshStateWithActiveModelID:_activeModel.modelID
+                                      modelsLoaded:(_engine != nil)
+                                     micPermission:_permissions.hasMicrophonePermission
+                                      axPermission:_permissions.hasAccessibilityPermission];
+    [_settingsWindow showAndFocus];
+}
+
+- (void)updatePermissionUI {
+    BOOL ready = _permissions.hasMicrophonePermission && _permissions.hasAccessibilityPermission && _keyMonitor.hasFullTap;
+    [_statusBar setPermissionsGranted:ready];
+    [_settingsWindow refreshStateWithActiveModelID:_activeModel.modelID
+                                      modelsLoaded:(_engine != nil)
+                                     micPermission:_permissions.hasMicrophonePermission
+                                      axPermission:_permissions.hasAccessibilityPermission];
+
+    if (!_permissions.hasAccessibilityPermission) {
+        [_statusBar setStatusText:@"Needs Accessibility Permission" ready:(_engine != nil) recording:NO];
+    } else if (!_permissions.hasMicrophonePermission) {
+        [_statusBar setStatusText:@"Needs Microphone Permission" ready:(_engine != nil) recording:NO];
+    } else if (_engine != nil) {
+        NSString *keyLabel = [AppSettings displayNameForOptionKeyChoice:_settings.optionKeyChoice];
+        [_statusBar setStatusText:[NSString stringWithFormat:@"Ready (%@) — Hold %@", _activeModel.displayName, keyLabel]
+                            ready:YES
+                        recording:NO];
+    }
+}
+
+- (void)loadActiveModel {
+    ASRModelDescriptor *target = [ModelCatalog modelWithID:_settings.selectedModelID] ?: [ModelCatalog allModels].firstObject;
+    [self downloadModel:target activateWhenDone:YES];
+}
+
+- (void)switchToModel:(ASRModelDescriptor *)model {
+    if (_isRecording || _isLoadingModels) return;
+    _settings.selectedModelID = model.modelID;
+    _activeModel = model;
+    [self downloadModel:model activateWhenDone:YES];
+}
+
+- (void)deleteModel:(ASRModelDescriptor *)model {
+    if ([model.modelID isEqualToString:_activeModel.modelID]) return;
+    NSError *err = nil;
+    if (![_modelStore deleteModel:model error:&err]) {
+        [_settingsWindow setDownloadProgress:0 status:(err.localizedDescription ?: @"Failed to delete model") forModelID:nil];
+    } else {
+        [_settingsWindow setDownloadProgress:0 status:[NSString stringWithFormat:@"Deleted %@", model.displayName] forModelID:nil];
+    }
+    [_settingsWindow refreshStateWithActiveModelID:_activeModel.modelID
+                                      modelsLoaded:(_engine != nil)
+                                     micPermission:_permissions.hasMicrophonePermission
+                                      axPermission:_permissions.hasAccessibilityPermission];
+}
+
+- (void)downloadModel:(ASRModelDescriptor *)model activateWhenDone:(BOOL)activate {
+    if (_isLoadingModels) return;
+    _isLoadingModels = YES;
+
+    if (activate) {
+        _activeModel = model;
+        _engine = nil;
+        [_statusBar setStatusText:[NSString stringWithFormat:@"Checking %@…", model.displayName] ready:NO recording:NO];
+        [_settingsWindow refreshStateWithActiveModelID:_activeModel.modelID
+                                          modelsLoaded:NO
+                                         micPermission:_permissions.hasMicrophonePermission
+                                          axPermission:_permissions.hasAccessibilityPermission];
+    }
+
+    __weak typeof(self) weakSelf = self;
+    [_modelStore ensureModelAvailable:model progress:^(double fraction, NSString *status) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            __strong typeof(weakSelf) s = weakSelf;
+            if (!s) return;
+            int pct = (int)llround(fraction * 100.0);
+            if (activate) {
+                [s->_statusBar setStatusText:[NSString stringWithFormat:@"%@ (%d%%)", status, pct] ready:NO recording:NO];
+                if (s->_settings.showFloatingHUD && fraction < 1.0) {
+                    [s->_hud showDownloadingWithProgress:fraction status:status];
+                }
+            }
+            [s->_settingsWindow setDownloadProgress:fraction status:status forModelID:model.modelID];
+        });
+    } completion:^(ModelFiles * _Nullable files, NSError * _Nullable error) {
+        if (error || !files) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                __strong typeof(weakSelf) s = weakSelf;
+                if (!s) return;
+                s->_isLoadingModels = NO;
+                TinyLog(@"Model download failed (%@): %@", model.modelID, error.localizedDescription);
+                [s->_settingsWindow setDownloadProgress:0 status:(error.localizedDescription ?: @"Download failed") forModelID:nil];
+                if (activate) {
+                    [s->_statusBar setStatusText:@"Model download failed" ready:NO recording:NO];
+                    [s->_hud showError:error.localizedDescription ?: @"Model download failed"];
+                }
+            });
+            return;
+        }
+
+        if (!activate) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                __strong typeof(weakSelf) s = weakSelf;
+                if (!s) return;
+                s->_isLoadingModels = NO;
+                [s->_settingsWindow setDownloadProgress:1.0 status:[NSString stringWithFormat:@"Downloaded %@ — click Use to activate", model.displayName] forModelID:nil];
+                [s->_settingsWindow refreshStateWithActiveModelID:s->_activeModel.modelID
+                                                  modelsLoaded:(s->_engine != nil)
+                                                 micPermission:s->_permissions.hasMicrophonePermission
+                                                  axPermission:s->_permissions.hasAccessibilityPermission];
+            });
+            return;
+        }
+
+        dispatch_async(dispatch_get_main_queue(), ^{
+            __strong typeof(weakSelf) s = weakSelf;
+            if (!s) return;
+            [s->_statusBar setStatusText:[NSString stringWithFormat:@"Loading %@…", model.displayName] ready:NO recording:NO];
+            [s->_settingsWindow setDownloadProgress:1.0 status:[NSString stringWithFormat:@"Loading %@…", model.displayName] forModelID:nil];
+        });
+
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+            NSError *loadErr = nil;
+            id<ASREngine> loaded = nil;
+            if (model.engineKind == ASREngineKindTinyASR) {
+                loaded = [[TinyASREngine alloc] initWithModelFiles:files modelID:model.modelID error:&loadErr];
+            } else {
+                BOOL livePreviews = (model.estimatedRealtimeFactor >= 8.0);
+                loaded = [[WhisperASREngine alloc] initWithModelURL:files.asrURL
+                                                            modelID:model.modelID
+                                                enableLivePreviews:livePreviews
+                                                              error:&loadErr];
+            }
+
+            dispatch_async(dispatch_get_main_queue(), ^{
+                __strong typeof(weakSelf) s = weakSelf;
+                if (!s) return;
+                s->_isLoadingModels = NO;
+                if (!loaded) {
+                    TinyLog(@"Model load failed (%@): %@", model.modelID, loadErr.localizedDescription);
+                    [s->_statusBar setStatusText:@"Model load failed" ready:NO recording:NO];
+                    [s->_settingsWindow setDownloadProgress:0 status:(loadErr.localizedDescription ?: @"Model load failed") forModelID:nil];
+                    [s->_hud showError:loadErr.localizedDescription ?: @"Model load failed"];
+                    return;
+                }
+                TinyLog(@"Loaded active model: %@ (%@)", model.modelID, model.engineLabel);
+                s->_engine = loaded;
+                if (s->_settings.showFloatingHUD) {
+                    [s->_hud showHidden];
+                }
+                [s->_settingsWindow setDownloadProgress:1.0 status:[NSString stringWithFormat:@"Active: %@", model.displayName] forModelID:nil];
+                [s updatePermissionUI];
+            });
+        });
+    }];
+}
+
+- (void)benchmarkActiveModel {
+    id<ASREngine> engine = _engine;
+    ASRModelDescriptor *model = _activeModel;
+    if (!engine || !model || _isRecording) return;
+
+    [_settingsWindow setBenchmarkStatus:[NSString stringWithFormat:@"Benchmarking %@…", model.displayName] running:YES];
+
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSString *wavPath = [NSTemporaryDirectory() stringByAppendingPathComponent:@"tinyasr_bench.wav"];
+        [[NSFileManager defaultManager] removeItemAtPath:wavPath error:nil];
+
+        NSTask *sayTask = [[NSTask alloc] init];
+        sayTask.executableURL = [NSURL fileURLWithPath:@"/usr/bin/say"];
+        NSString *phrase = ([model.languageCode isEqualToString:@"fr"])
+            ? @"Bonjour, ceci est un test de reconnaissance vocale."
+            : @"Testing automatic speech recognition speed on this Mac.";
+        sayTask.arguments = @[@"-o", wavPath, @"--data-format=LEF32@16000", phrase];
+        NSError *taskErr = nil;
+        [sayTask launchAndReturnError:&taskErr];
+        [sayTask waitUntilExit];
+
+        NSError *fileErr = nil;
+        AVAudioFile *af = [[AVAudioFile alloc] initForReading:[NSURL fileURLWithPath:wavPath] error:&fileErr];
+        if (!af || af.length == 0) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [self->_settingsWindow setBenchmarkStatus:@"Benchmark audio synthesis failed" running:NO];
+            });
+            return;
+        }
+
+        AVAudioPCMBuffer *buf = [[AVAudioPCMBuffer alloc] initWithPCMFormat:af.processingFormat
+                                                              frameCapacity:(AVAudioFrameCount)af.length];
+        [af readIntoBuffer:buf error:&fileErr];
+        [[NSFileManager defaultManager] removeItemAtPath:wavPath error:nil];
+
+        if (!buf || buf.frameLength == 0 || !buf.floatChannelData) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [self->_settingsWindow setBenchmarkStatus:@"Benchmark audio read failed" running:NO];
+            });
+            return;
+        }
+
+        NSData *pcm = [NSData dataWithBytes:buf.floatChannelData[0]
+                                     length:(NSUInteger)buf.frameLength * sizeof(float)];
+        NSError *sessErr = nil;
+        if (![engine startSessionWithLanguage:model.languageCode beamWidth:self->_settings.beamWidth error:&sessErr]) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [self->_settingsWindow setBenchmarkStatus:(sessErr.localizedDescription ?: @"Benchmark failed") running:NO];
+            });
+            return;
+        }
+
+        CFTimeInterval wallStart = CACurrentMediaTime();
+        size_t chunkBytes = 1600 * sizeof(float);
+        for (size_t off = 0; off < pcm.length; off += chunkBytes) {
+            size_t len = MIN(chunkBytes, pcm.length - off);
+            [engine pushFloatSamplesData:[pcm subdataWithRange:NSMakeRange(off, len)] onPreview:nil];
+        }
+
+        [engine finishSessionWithCompletion:^(NSString *finalText, double audioSeconds, double decodeSeconds) {
+            double wallSeconds = CACurrentMediaTime() - wallStart;
+            double effectiveDecode = (decodeSeconds > 0.001) ? decodeSeconds : wallSeconds;
+            double rtf = (effectiveDecode > 0.0 && audioSeconds > 0.0) ? (audioSeconds / effectiveDecode) : 0.0;
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (rtf > 0.0) {
+                    [self->_settings setMeasuredRealtimeFactor:rtf forModelID:model.modelID];
+                    NSString *msg = [NSString stringWithFormat:@"%@: %.1f× realtime (%.2fs audio in %.2fs)",
+                                     model.displayName, rtf, audioSeconds, effectiveDecode];
+                    [self->_settingsWindow setBenchmarkStatus:msg running:NO];
+                } else {
+                    [self->_settingsWindow setBenchmarkStatus:@"Benchmark completed (no timing)" running:NO];
+                }
+            });
+        }];
+    });
+}
+
+- (void)handlePTTAction:(OptionPTTAction)action {
+    switch (action) {
+        case OptionPTTActionNone:
+            break;
+        case OptionPTTActionStartRecording:
+            [self startRecording];
+            break;
+        case OptionPTTActionStopRecording:
+            [self stopRecordingAndTranscribe];
+            break;
+        case OptionPTTActionCancelRecording:
+            [self cancelRecording];
+            break;
+    }
+}
+
+- (void)startRecording {
+    if (_isRecording) return;
+    if (!_permissions.hasMicrophonePermission) {
+        TinyLog(@"startRecording blocked: missing microphone permission");
+        [_hud showError:@"Enable Microphone in System Settings"];
+        return;
+    }
+    if (!_engine || !_activeModel) {
+        TinyLog(@"startRecording blocked: engine not loaded");
+        [_hud showError:_isLoadingModels ? @"Downloading model…" : @"Model not loaded"];
+        return;
+    }
+
+    NSError *sessionErr = nil;
+    if (![_engine startSessionWithLanguage:_activeModel.languageCode beamWidth:_settings.beamWidth error:&sessionErr]) {
+        TinyLog(@"startSession failed: %@", sessionErr.localizedDescription);
+        [_hud showError:sessionErr.localizedDescription ?: @"Failed to start ASR"];
+        return;
+    }
+
+    _latestLevel = 0.1f;
+    _latestPreview = @"";
+    _capturedSampleBytes = 0;
+    _capturedBuffers = 0;
+    _isRecording = YES;
+
+    [_statusBar setStatusText:@"Listening…" ready:YES recording:YES];
+    if (_settings.showFloatingHUD) {
+        [_hud showListeningWithLevel:_latestLevel preview:@""];
+    }
+
+    __weak typeof(self) weakSelf = self;
+    __weak id<ASREngine> weakEngine = _engine;
+    NSError *audioErr = nil;
+    BOOL started = [_audioCapture startWithCallback:^(NSData *pcmFloat32Data, float normalizedLevel) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            __strong typeof(weakSelf) s = weakSelf;
+            if (!s || !s->_isRecording) return;
+            s->_capturedBuffers++;
+            s->_capturedSampleBytes += pcmFloat32Data.length;
+            s->_latestLevel = normalizedLevel;
+            if (s->_settings.showFloatingHUD) {
+                [s->_hud showListeningWithLevel:normalizedLevel preview:s->_latestPreview];
+            }
+        });
+
+        [weakEngine pushFloatSamplesData:pcmFloat32Data onPreview:^(NSString *previewText) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                __strong typeof(weakSelf) s = weakSelf;
+                if (!s || !s->_isRecording) return;
+                s->_latestPreview = previewText ?: @"";
+                if (s->_settings.showFloatingHUD) {
+                    [s->_hud showListeningWithLevel:s->_latestLevel preview:s->_latestPreview];
+                }
+            });
+        }];
+    } error:&audioErr];
+
+    if (!started) {
+        TinyLog(@"AudioCapture start failed: %@", audioErr.localizedDescription);
+        _isRecording = NO;
+        [_audioCapture stop];
+        [_engine cancelSession];
+        [_hud showError:audioErr.localizedDescription ?: @"Microphone unavailable"];
+        [self updatePermissionUI];
+        return;
+    }
+
+    TinyLog(@"Recording started (%@)", _activeModel.modelID);
+    if (_settings.playFeedbackSounds) {
+        [[NSSound soundNamed:@"Tink"] play];
+    }
+}
+
+- (void)stopRecordingAndTranscribe {
+    if (!_isRecording) return;
+    _isRecording = NO;
+    [_audioCapture stop];
+
+    NSUInteger buffers = _capturedBuffers;
+    NSUInteger bytes = _capturedSampleBytes;
+    TinyLog(@"Recording stopped: buffers=%lu bytes=%lu (~%.2fs)",
+            (unsigned long)buffers, (unsigned long)bytes, (double)bytes / (sizeof(float) * 16000.0));
+
+    if (!_engine) {
+        [_hud showHidden];
+        return;
+    }
+
+    if (_settings.showFloatingHUD) {
+        [_hud showTranscribing];
+    }
+    [_statusBar setStatusText:@"Transcribing…" ready:YES recording:NO];
+
+    __weak typeof(self) weakSelf = self;
+    NSString *sessionModelID = _engine.modelID;
+    [_engine finishSessionWithCompletion:^(NSString *finalText, double audioSeconds, double decodeSeconds) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            __strong typeof(weakSelf) s = weakSelf;
+            if (!s) return;
+
+            NSString *cleaned = [finalText stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+            if (cleaned.length > 0 && audioSeconds >= 0.4 && decodeSeconds > 0.001) {
+                double rtf = audioSeconds / decodeSeconds;
+                [s->_settings setMeasuredRealtimeFactor:rtf forModelID:sessionModelID];
+                TinyLog(@"Transcription finished (%@, %.1f× RT): length=%lu text=\"%@\"",
+                        sessionModelID, rtf, (unsigned long)cleaned.length, cleaned);
+            } else {
+                TinyLog(@"Transcription finished (%@): length=%lu text=\"%@\"",
+                        sessionModelID, (unsigned long)cleaned.length, cleaned);
+            }
+
+            [s updatePermissionUI];
+            if (cleaned.length == 0) {
+                if (bytes == 0) {
+                    [s->_hud showError:@"No audio captured from microphone"];
+                } else if (s->_settings.showFloatingHUD) {
+                    [s->_hud showHidden];
+                }
+                return;
+            }
+
+            if (s->_settings.showFloatingHUD) {
+                [s->_hud showHidden];
+            }
+
+            [s->_statusBar setLastTranscript:cleaned];
+            if (!s->_permissions.hasAccessibilityPermission) {
+                NSPasteboard *pb = [NSPasteboard generalPasteboard];
+                [pb clearContents];
+                [pb setString:cleaned forType:NSPasteboardTypeString];
+                [s->_hud showError:@"Copied to clipboard (enable Accessibility)"];
+                return;
+            }
+
+            [TextInjector insertText:cleaned mode:s->_settings.textInsertMode];
+            if (s->_settings.playFeedbackSounds) {
+                [[NSSound soundNamed:@"Pop"] play];
+            }
+        });
+    }];
+}
+
+- (void)cancelRecording {
+    if (!_isRecording) return;
+    TinyLog(@"Recording canceled (shortcut or tap)");
+    _isRecording = NO;
+    [_audioCapture stop];
+    [_engine cancelSession];
+    [_hud showHidden];
+    [self updatePermissionUI];
+}
+
+@end
