@@ -6,6 +6,7 @@
 @implementation GrammarCleanupEngine {
     dispatch_queue_t _queue;
     SpeakyT5Model *_t5Model;
+    GrammarCleanupMode _loadedMode;
 }
 
 - (instancetype)init {
@@ -38,25 +39,40 @@
     return result;
 }
 
-- (BOOL)ensureT5LoadedLocked:(ModelStore *)modelStore {
-    if (_t5Model) return YES;
-    if (!modelStore || ![modelStore isT5GrammarDownloaded]) return NO;
+- (BOOL)ensureGenerativeModelLoadedLocked:(GrammarCleanupMode)mode modelStore:(ModelStore *)modelStore {
+    if (mode != GrammarCleanupModeT5Tiny && mode != GrammarCleanupModeCoeditSmall) {
+        return NO;
+    }
+    if (_t5Model && _loadedMode == mode) return YES;
+    if (!modelStore || ![modelStore isGrammarModelDownloadedForMode:mode]) return NO;
 
-    NSString *dirPath = [modelStore t5GrammarDirectory].path;
+    if (_t5Model) {
+        speaky_t5_free(_t5Model);
+        _t5Model = NULL;
+        _loadedMode = GrammarCleanupModeNone;
+    }
+
+    NSString *dirPath = [modelStore grammarDirectoryForMode:mode].path;
     CFTimeInterval t0 = CACurrentMediaTime();
     _t5Model = speaky_t5_load(dirPath.UTF8String);
     double ms = (CACurrentMediaTime() - t0) * 1000.0;
     if (_t5Model) {
-        TinyLog(@"Loaded T5 grammar model in %.0f ms", ms);
+        _loadedMode = mode;
+        TinyLog(@"Loaded %@ grammar model in %.0f ms",
+                [AppSettings displayNameForGrammarCleanupMode:mode], ms);
         return YES;
     }
-    TinyLog(@"Failed to load T5 grammar model from %@", dirPath);
+    TinyLog(@"Failed to load grammar model from %@", dirPath);
     return NO;
 }
 
 - (void)preloadT5IfAvailableWithModelStore:(ModelStore *)modelStore {
+    [self preloadModelForMode:GrammarCleanupModeT5Tiny modelStore:modelStore];
+}
+
+- (void)preloadModelForMode:(GrammarCleanupMode)mode modelStore:(ModelStore *)modelStore {
     dispatch_async(_queue, ^{
-        [self ensureT5LoadedLocked:modelStore];
+        [self ensureGenerativeModelLoadedLocked:mode modelStore:modelStore];
     });
 }
 
@@ -65,6 +81,7 @@
         if (self->_t5Model) {
             speaky_t5_free(self->_t5Model);
             self->_t5Model = NULL;
+            self->_loadedMode = GrammarCleanupModeNone;
         }
     });
 }
@@ -92,8 +109,8 @@
         CFTimeInterval t0 = CACurrentMediaTime();
         if (mode == GrammarCleanupModeHarper) {
             result = [GrammarCleanupEngine cleanupWithHarper:text vocabTerms:vocabTerms];
-        } else if (mode == GrammarCleanupModeT5Tiny) {
-            if ([self ensureT5LoadedLocked:modelStore] && self->_t5Model) {
+        } else if (mode == GrammarCleanupModeT5Tiny || mode == GrammarCleanupModeCoeditSmall) {
+            if ([self ensureGenerativeModelLoadedLocked:mode modelStore:modelStore] && self->_t5Model) {
                 char *raw = speaky_t5_cleanup(self->_t5Model, text.UTF8String);
                 if (raw) {
                     NSString *decoded = [NSString stringWithUTF8String:raw];
@@ -125,8 +142,8 @@
         NSString *result = text;
         if (mode == GrammarCleanupModeHarper) {
             result = [GrammarCleanupEngine cleanupWithHarper:text vocabTerms:vocabTerms];
-        } else if (mode == GrammarCleanupModeT5Tiny) {
-            if ([self ensureT5LoadedLocked:modelStore] && self->_t5Model) {
+        } else if (mode == GrammarCleanupModeT5Tiny || mode == GrammarCleanupModeCoeditSmall) {
+            if ([self ensureGenerativeModelLoadedLocked:mode modelStore:modelStore] && self->_t5Model) {
                 char *raw = speaky_t5_cleanup(self->_t5Model, text.UTF8String);
                 if (raw) {
                     NSString *decoded = [NSString stringWithUTF8String:raw];

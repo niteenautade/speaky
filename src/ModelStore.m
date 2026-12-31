@@ -193,32 +193,60 @@ didFinishDownloadingToURL:(NSURL *)location {
     return [_modelsDirectory URLByAppendingPathComponent:@"t5-gec" isDirectory:YES];
 }
 
-- (NSArray<ModelArtifactSpec *> *)t5ArtifactSpecs {
-    ModelArtifactSpec *enc = [[ModelArtifactSpec alloc] init];
-    enc.remoteURLString = @"https://huggingface.co/visheratin/t5-efficient-tiny-grammar-correction/resolve/main/encoder_model_quant.onnx";
-    enc.localFilename = @"encoder_model_quant.onnx";
-    enc.isGzipped = NO;
-    enc.expectedBytes = 11477401;
-
-    ModelArtifactSpec *dec = [[ModelArtifactSpec alloc] init];
-    dec.remoteURLString = @"https://huggingface.co/visheratin/t5-efficient-tiny-grammar-correction/resolve/main/init_decoder_quant.onnx";
-    dec.localFilename = @"init_decoder_quant.onnx";
-    dec.isGzipped = NO;
-    dec.expectedBytes = 20977764;
-
-    ModelArtifactSpec *tok = [[ModelArtifactSpec alloc] init];
-    tok.remoteURLString = @"https://huggingface.co/visheratin/t5-efficient-tiny-grammar-correction/resolve/main/tokenizer.json";
-    tok.localFilename = @"tokenizer.json";
-    tok.isGzipped = NO;
-    tok.expectedBytes = 2422164;
-
-    return @[enc, dec, tok];
+- (NSURL *)coeditGrammarDirectory {
+    return [_modelsDirectory URLByAppendingPathComponent:@"coedit-small" isDirectory:YES];
 }
 
-- (BOOL)isT5GrammarDownloaded {
+- (NSURL *)grammarDirectoryForMode:(GrammarCleanupMode)mode {
+    if (mode == GrammarCleanupModeCoeditSmall) {
+        return [self coeditGrammarDirectory];
+    }
+    return [self t5GrammarDirectory];
+}
+
+- (ModelArtifactSpec *)specWithURL:(NSString *)url filename:(NSString *)filename bytes:(int64_t)bytes {
+    ModelArtifactSpec *spec = [[ModelArtifactSpec alloc] init];
+    spec.remoteURLString = url;
+    spec.localFilename = filename;
+    spec.isGzipped = NO;
+    spec.expectedBytes = bytes;
+    return spec;
+}
+
+- (NSArray<ModelArtifactSpec *> *)grammarArtifactSpecsForMode:(GrammarCleanupMode)mode {
+    if (mode == GrammarCleanupModeCoeditSmall) {
+        return @[
+            [self specWithURL:@"https://huggingface.co/vikasghodke/quietchip-grammar-coedit-small-onnx/resolve/main/onnx/encoder_model_quantized.onnx"
+                     filename:@"encoder_model_quantized.onnx"
+                        bytes:35612462],
+            [self specWithURL:@"https://huggingface.co/vikasghodke/quietchip-grammar-coedit-small-onnx/resolve/main/onnx/decoder_model_merged_quantized.onnx"
+                     filename:@"decoder_model_merged_quantized.onnx"
+                        bytes:59041810],
+            [self specWithURL:@"https://huggingface.co/vikasghodke/quietchip-grammar-coedit-small-onnx/resolve/main/tokenizer.json"
+                     filename:@"tokenizer.json"
+                        bytes:2422234],
+        ];
+    }
+    return @[
+        [self specWithURL:@"https://huggingface.co/visheratin/t5-efficient-tiny-grammar-correction/resolve/main/encoder_model_quant.onnx"
+                 filename:@"encoder_model_quant.onnx"
+                    bytes:11477401],
+        [self specWithURL:@"https://huggingface.co/visheratin/t5-efficient-tiny-grammar-correction/resolve/main/init_decoder_quant.onnx"
+                 filename:@"init_decoder_quant.onnx"
+                    bytes:20977764],
+        [self specWithURL:@"https://huggingface.co/visheratin/t5-efficient-tiny-grammar-correction/resolve/main/tokenizer.json"
+                 filename:@"tokenizer.json"
+                    bytes:2422164],
+    ];
+}
+
+- (BOOL)isGrammarModelDownloadedForMode:(GrammarCleanupMode)mode {
+    if (mode != GrammarCleanupModeT5Tiny && mode != GrammarCleanupModeCoeditSmall) {
+        return YES;
+    }
     NSFileManager *fm = [NSFileManager defaultManager];
-    NSURL *dir = [self t5GrammarDirectory];
-    for (ModelArtifactSpec *spec in [self t5ArtifactSpecs]) {
+    NSURL *dir = [self grammarDirectoryForMode:mode];
+    for (ModelArtifactSpec *spec in [self grammarArtifactSpecsForMode:mode]) {
         NSURL *p = [dir URLByAppendingPathComponent:spec.localFilename];
         NSDictionary *attrs = [fm attributesOfItemAtPath:p.path error:nil];
         if (!attrs || [attrs[NSFileSize] longLongValue] <= 0) {
@@ -228,12 +256,41 @@ didFinishDownloadingToURL:(NSURL *)location {
     return YES;
 }
 
-- (BOOL)deleteT5GrammarWithError:(NSError **)error {
-    NSURL *dir = [self t5GrammarDirectory];
+- (BOOL)deleteGrammarModelForMode:(GrammarCleanupMode)mode error:(NSError **)error {
+    NSURL *dir = [self grammarDirectoryForMode:mode];
     if (![[NSFileManager defaultManager] fileExistsAtPath:dir.path]) {
         return YES;
     }
     return [[NSFileManager defaultManager] removeItemAtURL:dir error:error];
+}
+
+- (void)ensureGrammarModelAvailableForMode:(GrammarCleanupMode)mode
+                                  progress:(ModelDownloadProgressBlock)progress
+                                completion:(void (^)(NSURL * _Nullable modelDir, NSError * _Nullable error))completion {
+    NSURL *dir = [self grammarDirectoryForMode:mode];
+    NSString *readyMsg = (mode == GrammarCleanupModeCoeditSmall)
+        ? @"CoEdIT-Small grammar model ready"
+        : @"T5 grammar model ready";
+    if ([self isGrammarModelDownloadedForMode:mode]) {
+        progress(1.0, readyMsg);
+        completion(dir, nil);
+        return;
+    }
+    [self downloadArtifactSpecs:[self grammarArtifactSpecsForMode:mode]
+                    toDirectory:dir
+                   readyMessage:readyMsg
+                       progress:progress
+                     completion:^(NSError * _Nullable error) {
+        completion(error ? nil : dir, error);
+    }];
+}
+
+- (BOOL)isT5GrammarDownloaded {
+    return [self isGrammarModelDownloadedForMode:GrammarCleanupModeT5Tiny];
+}
+
+- (BOOL)deleteT5GrammarWithError:(NSError **)error {
+    return [self deleteGrammarModelForMode:GrammarCleanupModeT5Tiny error:error];
 }
 
 - (void)ensureModelsAvailableWithProgress:(ModelDownloadProgressBlock)progress
@@ -244,19 +301,7 @@ didFinishDownloadingToURL:(NSURL *)location {
 
 - (void)ensureT5GrammarAvailableWithProgress:(ModelDownloadProgressBlock)progress
                                   completion:(void (^)(NSURL * _Nullable modelDir, NSError * _Nullable error))completion {
-    NSURL *dir = [self t5GrammarDirectory];
-    if ([self isT5GrammarDownloaded]) {
-        progress(1.0, @"T5 grammar model ready");
-        completion(dir, nil);
-        return;
-    }
-    [self downloadArtifactSpecs:[self t5ArtifactSpecs]
-                    toDirectory:dir
-                   readyMessage:@"T5 grammar model ready"
-                       progress:progress
-                     completion:^(NSError * _Nullable error) {
-        completion(error ? nil : dir, error);
-    }];
+    [self ensureGrammarModelAvailableForMode:GrammarCleanupModeT5Tiny progress:progress completion:completion];
 }
 
 - (void)ensureModelAvailable:(ASRModelDescriptor *)model

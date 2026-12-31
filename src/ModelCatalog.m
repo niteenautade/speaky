@@ -12,7 +12,9 @@
                  isGzipped:(BOOL)isGzipped
                  sizeBytes:(int64_t)sizeBytes
    estimatedRealtimeFactor:(double)estimatedRTF
-          speedTierSummary:(NSString *)speedTierSummary {
+          speedTierSummary:(NSString *)speedTierSummary
+           accuracySummary:(NSString *)accuracySummary
+            accuracyDetail:(NSString *)accuracyDetail {
     self = [super init];
     if (self) {
         _modelID = [modelID copy];
@@ -27,6 +29,8 @@
         _sizeBytes = sizeBytes;
         _estimatedRealtimeFactor = estimatedRTF;
         _speedTierSummary = [speedTierSummary copy];
+        _accuracySummary = [accuracySummary copy];
+        _accuracyDetail = [accuracyDetail copy];
     }
     return self;
 }
@@ -71,7 +75,9 @@
                                          isGzipped:YES
                                          sizeBytes:32201841
                            estimatedRealtimeFactor:45.0
-                                  speedTierSummary:@"Ultra Fast"],
+                                  speedTierSummary:@"Ultra Fast"
+                                   accuracySummary:@"~92% (Good)"
+                                    accuracyDetail:@"7.8% WER (FLEURS EN)"],
 
             [[ASRModelDescriptor alloc] initWithID:@"tinyasr-en-ru-uk"
                                        displayName:@"TinyASR EN / RU / UK"
@@ -83,7 +89,9 @@
                                          isGzipped:YES
                                          sizeBytes:33400935
                            estimatedRealtimeFactor:45.0
-                                  speedTierSummary:@"Ultra Fast"],
+                                  speedTierSummary:@"Ultra Fast"
+                                   accuracySummary:@"~92–95% (Good)"
+                                    accuracyDetail:@"7.8% EN / 5.1% RU / 6.5% UK WER (FLEURS)"],
 
             [[ASRModelDescriptor alloc] initWithID:@"whisper-tiny-en-q5_1"
                                        displayName:@"Whisper Tiny.en (Q5_1)"
@@ -95,7 +103,9 @@
                                          isGzipped:NO
                                          sizeBytes:32152000
                            estimatedRealtimeFactor:16.0
-                                  speedTierSummary:@"Very Fast"],
+                                  speedTierSummary:@"Very Fast"
+                                   accuracySummary:@"~94% (Good+)"
+                                    accuracyDetail:@"~5.6% WER est. (Q5_1, LibriSpeech clean)"],
 
             [[ASRModelDescriptor alloc] initWithID:@"whisper-tiny-en"
                                        displayName:@"Whisper Tiny.en (F16)"
@@ -107,7 +117,9 @@
                                          isGzipped:NO
                                          sizeBytes:77691713
                            estimatedRealtimeFactor:14.0
-                                  speedTierSummary:@"Very Fast"],
+                                  speedTierSummary:@"Very Fast"
+                                   accuracySummary:@"~94.6% (Good+)"
+                                    accuracyDetail:@"5.4% WER (LibriSpeech clean)"],
 
             [[ASRModelDescriptor alloc] initWithID:@"whisper-base-en-q5_1"
                                        displayName:@"Whisper Base.en (Q5_1)"
@@ -119,7 +131,9 @@
                                          isGzipped:NO
                                          sizeBytes:59705000
                            estimatedRealtimeFactor:9.0
-                                  speedTierSummary:@"Fast"],
+                                  speedTierSummary:@"Fast"
+                                   accuracySummary:@"~95.5% (High)"
+                                    accuracyDetail:@"~4.2% WER est. (Q5_1, LibriSpeech clean)"],
 
             [[ASRModelDescriptor alloc] initWithID:@"whisper-base-en"
                                        displayName:@"Whisper Base.en (F16)"
@@ -131,7 +145,9 @@
                                          isGzipped:NO
                                          sizeBytes:147951465
                            estimatedRealtimeFactor:7.0
-                                  speedTierSummary:@"Fast"],
+                                  speedTierSummary:@"Fast"
+                                   accuracySummary:@"~95.9% (High)"
+                                    accuracyDetail:@"4.1% WER (LibriSpeech clean)"],
 
             [[ASRModelDescriptor alloc] initWithID:@"whisper-small-en-q5_1"
                                        displayName:@"Whisper Small.en (Q5_1)"
@@ -143,7 +159,9 @@
                                          isGzipped:NO
                                          sizeBytes:190057000
                            estimatedRealtimeFactor:3.0
-                                  speedTierSummary:@"Moderate"],
+                                  speedTierSummary:@"Moderate"
+                                   accuracySummary:@"~96.5% (Very High)"
+                                    accuracyDetail:@"~3.2% WER est. (Q5_1, LibriSpeech clean)"],
 
             [[ASRModelDescriptor alloc] initWithID:@"whisper-small-en"
                                        displayName:@"Whisper Small.en (F16)"
@@ -155,7 +173,9 @@
                                          isGzipped:NO
                                          sizeBytes:487601967
                            estimatedRealtimeFactor:2.0
-                                  speedTierSummary:@"Accurate / Slower"],
+                                  speedTierSummary:@"Accurate / Slower"
+                                   accuracySummary:@"~96.8% (Highest)"
+                                    accuracyDetail:@"3.2% WER (LibriSpeech clean)"],
 
             [[ASRModelDescriptor alloc] initWithID:@"tinyasr-fr-de"
                                        displayName:@"TinyASR French / German"
@@ -167,7 +187,9 @@
                                          isGzipped:YES
                                          sizeBytes:32296140
                            estimatedRealtimeFactor:45.0
-                                  speedTierSummary:@"Ultra Fast"],
+                                  speedTierSummary:@"Ultra Fast"
+                                   accuracySummary:@"~91–92% (Good)"
+                                    accuracyDetail:@"8.8% FR / 7.7% DE WER (FLEURS)"],
 
             [[ASRModelDescriptor alloc] initWithID:@"tinyasr-hi-mr-ur"
                                        displayName:@"TinyASR Hindi / Marathi / Urdu"
@@ -179,7 +201,9 @@
                                          isGzipped:YES
                                          sizeBytes:31876710
                            estimatedRealtimeFactor:45.0
-                                  speedTierSummary:@"Ultra Fast"],
+                                  speedTierSummary:@"Ultra Fast"
+                                   accuracySummary:@"~82–90% (Good)"
+                                    accuracyDetail:@"10.4% HI / 13.1% UR / 18.2% MR WER (FLEURS)"],
         ];
     });
     return models;

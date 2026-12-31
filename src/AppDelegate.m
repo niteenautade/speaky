@@ -15,6 +15,7 @@
 #import "StatusBarController.h"
 #import "TextFormatter.h"
 #import "TextInjector.h"
+#import "TranscriptHistoryStore.h"
 #import "TinyASREngine.h"
 #import "WhisperASREngine.h"
 #import "WordDictionary.h"
@@ -31,6 +32,9 @@
     SettingsWindowController *_settingsWindow;
     OptionKeyMonitor *_keyMonitor;
     GrammarCleanupEngine *_cleanupEngine;
+    TranscriptHistoryStore *_historyStore;
+    NSMutableData *_recordingPCM;
+    NSLock *_recordingPCMLock;
     BOOL _isDownloadingT5;
 
     id<ASREngine> _engine;
@@ -58,10 +62,13 @@
     _keyMonitor = [[OptionKeyMonitor alloc] initWithChoice:_settings.optionKeyChoice];
     _keyMonitor.doubleTapLockEnabled = _settings.doubleTapLockEnabled;
     _cleanupEngine = [[GrammarCleanupEngine alloc] init];
+    _recordingPCMLock = [[NSLock alloc] init];
+    _historyStore = [[TranscriptHistoryStore alloc] init];
     _latestPreview = @"";
     _activeModel = [ModelCatalog modelWithID:_settings.selectedModelID] ?: [ModelCatalog allModels].firstObject;
-    if (_settings.grammarCleanupMode == GrammarCleanupModeT5Tiny) {
-        [_cleanupEngine preloadT5IfAvailableWithModelStore:_modelStore];
+    if (_settings.grammarCleanupMode == GrammarCleanupModeT5Tiny ||
+        _settings.grammarCleanupMode == GrammarCleanupModeCoeditSmall) {
+        [_cleanupEngine preloadModelForMode:_settings.grammarCleanupMode modelStore:_modelStore];
     }
 
     __weak typeof(self) weakSelf = self;
@@ -151,7 +158,8 @@
 - (void)showSettingsWindow {
     if (!_settingsWindow) {
         _settingsWindow = [[SettingsWindowController alloc] initWithSettings:_settings
-                                                                  modelStore:_modelStore];
+                                                                  modelStore:_modelStore
+                                                                historyStore:_historyStore];
         __weak typeof(self) weakSelf = self;
         _settingsWindow.onSettingsChanged = ^{
             __strong typeof(weakSelf) s = weakSelf;
@@ -182,10 +190,16 @@
             [weakSelf benchmarkActiveModel];
         };
         _settingsWindow.onDownloadT5Grammar = ^{
-            [weakSelf downloadT5GrammarModel];
+            [weakSelf downloadGrammarModelForMode:GrammarCleanupModeT5Tiny];
         };
         _settingsWindow.onDeleteT5Grammar = ^{
-            [weakSelf deleteT5GrammarModel];
+            [weakSelf deleteGrammarModelForMode:GrammarCleanupModeT5Tiny];
+        };
+        _settingsWindow.onDownloadGrammarModel = ^(GrammarCleanupMode mode) {
+            [weakSelf downloadGrammarModelForMode:mode];
+        };
+        _settingsWindow.onDeleteGrammarModel = ^(GrammarCleanupMode mode) {
+            [weakSelf deleteGrammarModelForMode:mode];
         };
     }
     [_settingsWindow refreshStateWithActiveModelID:_activeModel.modelID
@@ -220,13 +234,15 @@
     [self downloadModel:target activateWhenDone:YES];
 }
 
-- (void)downloadT5GrammarModel {
+- (void)downloadGrammarModelForMode:(GrammarCleanupMode)mode {
     if (_isDownloadingT5) return;
     _isDownloadingT5 = YES;
     [_settingsWindow setT5GrammarProgress:0.0 status:@"Starting download…" downloading:YES];
 
+    NSString *shortName = (mode == GrammarCleanupModeCoeditSmall) ? @"CoEdIT-Small" : @"T5";
     __weak typeof(self) weakSelf = self;
-    [_modelStore ensureT5GrammarAvailableWithProgress:^(double fraction, NSString *status) {
+    [_modelStore ensureGrammarModelAvailableForMode:mode
+                                           progress:^(double fraction, NSString *status) {
         dispatch_async(dispatch_get_main_queue(), ^{
             __strong typeof(weakSelf) s = weakSelf;
             if (!s) return;
@@ -234,36 +250,43 @@
         });
     } completion:^(NSURL * _Nullable modelDir, NSError * _Nullable error) {
         if (!error && modelDir) {
-            [weakSelf preloadT5AfterDownload];
+            [weakSelf preloadGrammarAfterDownloadForMode:mode];
         }
         dispatch_async(dispatch_get_main_queue(), ^{
             __strong typeof(weakSelf) s = weakSelf;
             if (!s) return;
             s->_isDownloadingT5 = NO;
             if (error || !modelDir) {
-                TinyLog(@"T5 grammar download failed: %@", error.localizedDescription);
+                TinyLog(@"%@ grammar download failed: %@", shortName, error.localizedDescription);
                 [s->_settingsWindow setT5GrammarProgress:0.0
-                                                 status:(error.localizedDescription ?: @"T5 download failed")
+                                                 status:(error.localizedDescription ?: @"Grammar download failed")
                                             downloading:NO];
             } else {
-                [s->_settingsWindow setT5GrammarProgress:1.0 status:@"T5 AI model ready" downloading:NO];
+                [s->_settingsWindow setT5GrammarProgress:1.0
+                                                 status:[NSString stringWithFormat:@"%@ AI model ready", shortName]
+                                            downloading:NO];
             }
         });
     }];
 }
 
-- (void)preloadT5AfterDownload {
-    [_cleanupEngine preloadT5IfAvailableWithModelStore:_modelStore];
+- (void)preloadGrammarAfterDownloadForMode:(GrammarCleanupMode)mode {
+    [_cleanupEngine preloadModelForMode:mode modelStore:_modelStore];
 }
 
-- (void)deleteT5GrammarModel {
+- (void)deleteGrammarModelForMode:(GrammarCleanupMode)mode {
     if (_isDownloadingT5) return;
     [_cleanupEngine unloadT5Model];
     NSError *err = nil;
-    if (![_modelStore deleteT5GrammarWithError:&err]) {
-        [_settingsWindow setT5GrammarProgress:0.0 status:(err.localizedDescription ?: @"Failed to remove T5") downloading:NO];
+    NSString *shortName = (mode == GrammarCleanupModeCoeditSmall) ? @"CoEdIT-Small" : @"T5";
+    if (![_modelStore deleteGrammarModelForMode:mode error:&err]) {
+        [_settingsWindow setT5GrammarProgress:0.0
+                                         status:(err.localizedDescription ?: [NSString stringWithFormat:@"Failed to remove %@", shortName])
+                                    downloading:NO];
     } else {
-        [_settingsWindow setT5GrammarProgress:0.0 status:@"Removed T5 model" downloading:NO];
+        [_settingsWindow setT5GrammarProgress:0.0
+                                         status:[NSString stringWithFormat:@"Removed %@ model", shortName]
+                                    downloading:NO];
     }
 }
 
@@ -527,10 +550,16 @@
         [_hud showListeningWithLevel:_latestLevel preview:@"" locked:locked];
     }
 
+    [self resetRecordingPCM];
+
     __weak typeof(self) weakSelf = self;
     __weak id<ASREngine> weakEngine = _engine;
     NSError *audioErr = nil;
     BOOL started = [_audioCapture startWithCallback:^(NSData *pcmFloat32Data, float normalizedLevel) {
+        __strong typeof(weakSelf) audioSelf = weakSelf;
+        if (audioSelf) {
+            [audioSelf appendRecordingPCM:pcmFloat32Data];
+        }
         dispatch_async(dispatch_get_main_queue(), ^{
             __strong typeof(weakSelf) s = weakSelf;
             if (!s || !s->_isRecording) return;
@@ -558,7 +587,8 @@
                 NSString *formatted = [TextFormatter formatText:dictText
                                                 spokenCuesPunct:s->_settings.autoPunctuateEnabled
                                                   terminalPunct:NO
-                                                 autoCapitalize:s->_settings.autoCapitalizeEnabled];
+                                                 autoCapitalize:s->_settings.autoCapitalizeEnabled
+                                                 smartFormatting:s->_settings.smartFormattingEnabled];
                 NSString *corrected = [WordDictionary applyEntries:s->_settings.dictionaryEntries
                                                             toText:formatted
                                                  fuzzyNameMatching:NO];
@@ -592,6 +622,7 @@
     _isRecording = NO;
     _isLockedRecording = NO;
     [_audioCapture stop];
+    NSData *recordingPCM = [self takeRecordingPCM];
 
     NSUInteger buffers = _capturedBuffers;
     NSUInteger bytes = _capturedSampleBytes;
@@ -615,7 +646,8 @@
             __strong typeof(weakSelf) s = weakSelf;
             if (!s) return;
 
-            NSString *rawCleaned = [finalText stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+            NSString *rawASR = [finalText stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] ?: @"";
+            NSString *rawCleaned = rawASR;
             NSString *fillerCleaned = s->_settings.removeFillerWords
                 ? [FillerWordRemover removeFillersFromText:rawCleaned]
                 : rawCleaned;
@@ -628,7 +660,8 @@
             NSString *formatted = [TextFormatter formatText:dictApplied
                                             spokenCuesPunct:s->_settings.autoPunctuateEnabled
                                               terminalPunct:s->_settings.autoPunctuateEnabled
-                                             autoCapitalize:s->_settings.autoCapitalizeEnabled];
+                                             autoCapitalize:s->_settings.autoCapitalizeEnabled
+                                             smartFormatting:s->_settings.smartFormattingEnabled];
             formatted = [WordDictionary applyEntries:s->_settings.dictionaryEntries
                                               toText:formatted
                                    fuzzyNameMatching:NO];
@@ -650,15 +683,32 @@
                 }
 
                 [s->_statusBar setLastTranscript:finalOutput];
+
+                NSRunningApplication *front = [NSWorkspace sharedWorkspace].frontmostApplication;
+                NSString *targetAppName = front.localizedName;
+                NSString *targetAppBundleID = front.bundleIdentifier;
+
                 if (!s->_permissions.hasAccessibilityPermission) {
                     NSPasteboard *pb = [NSPasteboard generalPasteboard];
                     [pb clearContents];
                     [pb setString:finalOutput forType:NSPasteboardTypeString];
+                    [s recordHistoryWithRawText:rawASR
+                                        finalText:finalOutput
+                                              pcm:recordingPCM
+                                    targetAppName:targetAppName
+                                 targetAppBundleID:targetAppBundleID
+                                  deliveryOutcome:TranscriptDeliveryOutcomeCopiedToClipboard];
                     [s->_hud showError:@"Copied to clipboard (enable Accessibility)"];
                     return;
                 }
 
                 [TextInjector insertText:finalOutput mode:s->_settings.textInsertMode];
+                [s recordHistoryWithRawText:rawASR
+                                    finalText:finalOutput
+                                          pcm:recordingPCM
+                                targetAppName:targetAppName
+                             targetAppBundleID:targetAppBundleID
+                              deliveryOutcome:TranscriptDeliveryOutcomePasted];
                 if (s->_settings.playFeedbackSounds) {
                     [[NSSound soundNamed:@"Pop"] play];
                 }
@@ -707,9 +757,56 @@
     _isRecording = NO;
     _isLockedRecording = NO;
     [_audioCapture stop];
+    [self resetRecordingPCM];
     [_engine cancelSession];
     [_hud showHidden];
     [self updatePermissionUI];
+}
+
+- (void)resetRecordingPCM {
+    [_recordingPCMLock lock];
+    _recordingPCM = [NSMutableData data];
+    [_recordingPCMLock unlock];
+}
+
+- (void)appendRecordingPCM:(NSData *)data {
+    if (data.length == 0) return;
+    [_recordingPCMLock lock];
+    if (!_recordingPCM) _recordingPCM = [NSMutableData data];
+    [_recordingPCM appendData:data];
+    [_recordingPCMLock unlock];
+}
+
+- (nullable NSData *)takeRecordingPCM {
+    [_recordingPCMLock lock];
+    NSData *data = _recordingPCM.length > 0 ? [_recordingPCM copy] : nil;
+    _recordingPCM = nil;
+    [_recordingPCMLock unlock];
+    return data;
+}
+
+- (void)recordHistoryWithRawText:(NSString *)rawText
+                       finalText:(NSString *)finalText
+                             pcm:(nullable NSData *)pcm
+                   targetAppName:(nullable NSString *)targetAppName
+                targetAppBundleID:(nullable NSString *)targetAppBundleID
+                 deliveryOutcome:(TranscriptDeliveryOutcome)deliveryOutcome {
+    TranscriptHistoryStore *store = _historyStore;
+    if (!store) return;
+    __weak typeof(self) weakSelf = self;
+    [store addEntryWithRawText:rawText
+                 correctedText:finalText
+               floatPCM16kMono:pcm
+                 targetAppName:targetAppName
+              targetAppBundleID:targetAppBundleID
+               deliveryOutcome:deliveryOutcome
+                    completion:^(__unused TranscriptHistoryEntry *entry) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            __strong typeof(weakSelf) s = weakSelf;
+            if (!s) return;
+            [s->_settingsWindow reloadHistory];
+        });
+    }];
 }
 
 @end

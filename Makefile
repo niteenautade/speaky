@@ -73,6 +73,7 @@ CORE_SRCS := \
 	src/OptionKeyStateMachine.m \
 	src/GzipDecoder.m \
 	src/ModelStore.m \
+	src/TranscriptHistoryStore.m \
 	src/TinyASREngine.m \
 	src/GrammarCleanupEngine.m \
 	src/AudioResampler.m \
@@ -88,6 +89,8 @@ APP_SRCS := \
 	src/PermissionManager.m \
 	src/OptionKeyMonitor.m \
 	src/FloatingHUD.m \
+	src/SettingsTheme.m \
+	src/SettingsControls.m \
 	src/SettingsWindowController.m \
 	src/StatusBarController.m \
 	src/AppDelegate.m \

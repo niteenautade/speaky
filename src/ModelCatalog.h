@@ -21,6 +21,8 @@ typedef NS_ENUM(NSInteger, ASREngineKind) {
 @property (nonatomic, assign, readonly) int64_t sizeBytes;
 @property (nonatomic, assign, readonly) double estimatedRealtimeFactor;
 @property (nonatomic, copy, readonly) NSString *speedTierSummary;
+@property (nonatomic, copy, readonly) NSString *accuracySummary;
+@property (nonatomic, copy, readonly) NSString *accuracyDetail;
 
 + (NSString *)formatBytes:(int64_t)bytes;
 + (NSString *)formatSpeedWithMeasuredRTF:(double)measuredRTF

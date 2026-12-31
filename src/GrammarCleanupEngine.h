@@ -10,6 +10,7 @@ NS_ASSUME_NONNULL_BEGIN
 + (NSString *)cleanupWithHarper:(NSString *)text vocabTerms:(nullable NSString *)vocabTerms;
 
 - (void)preloadT5IfAvailableWithModelStore:(ModelStore *)modelStore;
+- (void)preloadModelForMode:(GrammarCleanupMode)mode modelStore:(ModelStore *)modelStore;
 - (void)unloadT5Model;
 
 - (NSString *)cleanupSync:(NSString *)text

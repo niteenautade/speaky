@@ -1,239 +1,46 @@
+use crate::onnx::{
+    dequant_u8_table, find_node_weight, find_tensor_by_suffix, parse_onnx, softmax_row, QLinear,
+    RawTensor,
+};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
 
-const D_MODEL: usize = 256;
-const N_HEADS: usize = 4;
-const D_KV: usize = 64;
-const N_LAYERS: usize = 4;
-
-struct RawTensor {
-    dims: Vec<usize>,
-    floats: Vec<f32>,
-    ints: Vec<i64>,
-    raw: Vec<u8>,
-}
-
-fn read_varint(buf: &[u8], i: &mut usize) -> u64 {
-    let mut val = 0u64;
-    let mut shift = 0u32;
-    while *i < buf.len() {
-        let b = buf[*i];
-        *i += 1;
-        val |= ((b & 0x7f) as u64) << shift;
-        if (b & 0x80) == 0 {
-            break;
-        }
-        shift += 7;
-    }
-    val
-}
-
-fn iter_fields<'a>(buf: &'a [u8]) -> Vec<(u32, u32, &'a [u8], u64)> {
-    let mut out: Vec<(u32, u32, &'a [u8], u64)> = Vec::new();
-    let mut i = 0usize;
-    while i < buf.len() {
-        let tag = read_varint(buf, &mut i);
-        let fn_num = (tag >> 3) as u32;
-        let wt = (tag & 7) as u32;
-        match wt {
-            0 => {
-                let v = read_varint(buf, &mut i);
-                out.push((fn_num, wt, &[], v));
-            }
-            1 => {
-                if i + 8 > buf.len() {
-                    break;
-                }
-                let v = &buf[i..i + 8];
-                i += 8;
-                out.push((fn_num, wt, v, 0));
-            }
-            2 => {
-                let l = read_varint(buf, &mut i) as usize;
-                if i + l > buf.len() {
-                    break;
-                }
-                let v = &buf[i..i + l];
-                i += l;
-                out.push((fn_num, wt, v, 0));
-            }
-            5 => {
-                if i + 4 > buf.len() {
-                    break;
-                }
-                let v = &buf[i..i + 4];
-                i += 4;
-                out.push((fn_num, wt, v, 0));
-            }
-            _ => break,
-        }
-    }
-    out
-}
-
-fn parse_onnx_initializers(path: &Path) -> Result<HashMap<String, RawTensor>, String> {
-    let data = fs::read(path).map_err(|e| format!("read {}: {e}", path.display()))?;
-    let graph = iter_fields(&data)
-        .into_iter()
-        .find(|(fn_num, wt, _, _)| *fn_num == 7 && *wt == 2)
-        .ok_or_else(|| "missing ONNX graph".to_string())?
-        .2;
-
-    let mut map = HashMap::new();
-    for (fn_num, wt, bytes, _) in iter_fields(graph) {
-        if fn_num != 5 || wt != 2 {
-            continue;
-        }
-        let mut dims = Vec::new();
-        let mut dtype = 0u32;
-        let mut floats = Vec::new();
-        let mut ints = Vec::new();
-        let mut name = String::new();
-        let mut raw = Vec::new();
-        for (tfn, twt, tbytes, tval) in iter_fields(bytes) {
-            match tfn {
-                1 => {
-                    if twt == 2 {
-                        let mut j = 0;
-                        while j < tbytes.len() {
-                            dims.push(read_varint(tbytes, &mut j) as usize);
-                        }
-                    } else {
-                        dims.push(tval as usize);
-                    }
-                }
-                2 => dtype = tval as u32,
-                4 => {
-                    if twt == 2 {
-                        for chunk in tbytes.chunks_exact(4) {
-                            floats.push(f32::from_le_bytes(chunk.try_into().unwrap()));
-                        }
-                    } else if twt == 5 && tbytes.len() == 4 {
-                        floats.push(f32::from_le_bytes(tbytes.try_into().unwrap()));
-                    }
-                }
-                5 => {
-                    if twt == 2 {
-                        let mut j = 0;
-                        while j < tbytes.len() {
-                            ints.push(read_varint(tbytes, &mut j) as i32 as i64);
-                        }
-                    } else {
-                        ints.push(tval as i32 as i64);
-                    }
-                }
-                8 => name = String::from_utf8_lossy(tbytes).into_owned(),
-                9 => raw = tbytes.to_vec(),
-                _ => {}
-            }
-        }
-        if floats.is_empty() && dtype == 1 && !raw.is_empty() {
-            for chunk in raw.chunks_exact(4) {
-                floats.push(f32::from_le_bytes(chunk.try_into().unwrap()));
-            }
-        }
-        map.insert(
-            name,
-            RawTensor {
-                dims,
-                floats,
-                ints,
-                raw,
-            },
-        );
-    }
-    Ok(map)
-}
-
-struct QLinear {
-    k: usize,
-    n: usize,
-    w_i8: Vec<i8>,
-    scale: Vec<f32>,
-}
-
-impl QLinear {
-    fn from_inits(inits: &HashMap<String, RawTensor>, prefix: &str) -> Result<Self, String> {
-        let qname = format!("onnx::MatMul_{prefix}_quantized");
-        let sname = format!("onnx::MatMul_{prefix}_scale");
-        let qt = inits
-            .get(&qname)
-            .ok_or_else(|| format!("missing tensor {qname}"))?;
-        let st = inits
-            .get(&sname)
-            .ok_or_else(|| format!("missing tensor {sname}"))?;
-        if qt.dims.len() != 2 {
-            return Err(format!("invalid dims for {qname}"));
-        }
-        let k = qt.dims[0];
-        let n = qt.dims[1];
-        if qt.raw.len() != k * n || st.floats.len() != n {
-            return Err(format!("shape mismatch for {qname}"));
-        }
-        let w_i8: Vec<i8> = qt.raw.iter().map(|&b| b as i8).collect();
-        Ok(Self {
-            k,
-            n,
-            w_i8,
-            scale: st.floats.clone(),
-        })
-    }
-
-    fn forward(&self, x: &[f32], m: usize) -> Vec<f32> {
-        let k = self.k;
-        let n = self.n;
-        let mut out = vec![0.0f32; m * n];
-        for row in 0..m {
-            let x_row = &x[row * k..(row + 1) * k];
-            let o_row = &mut out[row * n..(row + 1) * n];
-            for kk in 0..k {
-                let xval = x_row[kk];
-                if xval == 0.0 {
-                    continue;
-                }
-                let w_row = &self.w_i8[kk * n..(kk + 1) * n];
-                for nn in 0..n {
-                    o_row[nn] += xval * (w_row[nn] as f32);
-                }
-            }
-            for nn in 0..n {
-                o_row[nn] *= self.scale[nn];
-            }
-        }
-        out
-    }
-}
-
-fn sorted_matmul_prefixes(inits: &HashMap<String, RawTensor>) -> Vec<String> {
-    let mut ids: Vec<u32> = inits
+fn sorted_matmul_names(inits: &HashMap<String, RawTensor>) -> Vec<String> {
+    let mut pairs: Vec<(u32, String)> = inits
         .keys()
         .filter_map(|k| {
             k.strip_prefix("onnx::MatMul_")
                 .and_then(|rest| rest.strip_suffix("_quantized"))
-                .and_then(|num| num.parse::<u32>().ok())
+                .and_then(|num| num.parse::<u32>().ok().map(|id| (id, k.clone())))
         })
         .collect();
-    ids.sort();
-    ids.into_iter().map(|id| id.to_string()).collect()
+    pairs.sort_by_key(|p| p.0);
+    pairs.into_iter().map(|p| p.1).collect()
 }
 
-fn rms_norm(x: &[f32], m: usize, w: &[f32]) -> Vec<f32> {
-    let mut out = vec![0.0f32; m * D_MODEL];
+fn rms_norm(x: &[f32], m: usize, d_model: usize, w: &[f32]) -> Vec<f32> {
+    let mut out = vec![0.0f32; m * d_model];
     for r in 0..m {
-        let xr = &x[r * D_MODEL..(r + 1) * D_MODEL];
-        let or = &mut out[r * D_MODEL..(r + 1) * D_MODEL];
+        let xr = &x[r * d_model..(r + 1) * d_model];
+        let or = &mut out[r * d_model..(r + 1) * d_model];
         let mut ss = 0.0f32;
         for &v in xr {
             ss += v * v;
         }
-        let inv = 1.0f32 / ((ss / D_MODEL as f32) + 1e-6f32).sqrt();
-        for i in 0..D_MODEL {
+        let inv = 1.0f32 / ((ss / d_model as f32) + 1e-6f32).sqrt();
+        for i in 0..d_model {
             or[i] = xr[i] * inv * w[i];
         }
     }
     out
+}
+
+fn gelu_new(x: f32) -> f32 {
+    let c = 0.7978845608f32;
+    let inner = c * (x + 0.044715f32 * x * x * x);
+    0.5f32 * x * (1.0f32 + inner.tanh())
 }
 
 fn rel_pos_bucket(rel_pos: i32, bidirectional: bool) -> usize {
@@ -263,19 +70,6 @@ fn rel_pos_bucket(rel_pos: i32, bidirectional: bool) -> usize {
     (rel_buckets + val) as usize
 }
 
-fn softmax_row(row: &mut [f32]) {
-    let max_v = row.iter().copied().fold(f32::NEG_INFINITY, f32::max);
-    let mut sum = 0.0f32;
-    for v in row.iter_mut() {
-        *v = (*v - max_v).exp();
-        sum += *v;
-    }
-    let inv = if sum > 0.0 { 1.0 / sum } else { 0.0 };
-    for v in row.iter_mut() {
-        *v *= inv;
-    }
-}
-
 struct BlockAttn {
     q: QLinear,
     k: QLinear,
@@ -283,12 +77,41 @@ struct BlockAttn {
     o: QLinear,
 }
 
+enum FfnLayer {
+    Relu { wi: QLinear, wo: QLinear },
+    GatedGelu { wi_0: QLinear, wi_1: QLinear, wo: QLinear },
+}
+
+impl FfnLayer {
+    fn forward(&self, x: &[f32], m: usize) -> Vec<f32> {
+        match self {
+            FfnLayer::Relu { wi, wo } => {
+                let mut f = wi.forward(x, m);
+                for val in &mut f {
+                    if *val < 0.0 {
+                        *val = 0.0;
+                    }
+                }
+                wo.forward(&f, m)
+            }
+            FfnLayer::GatedGelu { wi_0, wi_1, wo } => {
+                let a = wi_0.forward(x, m);
+                let b = wi_1.forward(x, m);
+                let mut f = Vec::with_capacity(a.len());
+                for i in 0..a.len() {
+                    f.push(gelu_new(a[i]) * b[i]);
+                }
+                wo.forward(&f, m)
+            }
+        }
+    }
+}
+
 struct EncBlock {
     ln0: Vec<f32>,
     attn: BlockAttn,
     ln1: Vec<f32>,
-    wi: QLinear,
-    wo: QLinear,
+    ffn: FfnLayer,
 }
 
 struct DecBlock {
@@ -297,8 +120,7 @@ struct DecBlock {
     ln1: Vec<f32>,
     cross_attn: BlockAttn,
     ln2: Vec<f32>,
-    wi: QLinear,
-    wo: QLinear,
+    ffn: FfnLayer,
 }
 
 fn run_attn_qkv(
@@ -309,37 +131,40 @@ fn run_attn_qkv(
     k: &[f32],
     v: &[f32],
     kv_len: usize,
+    n_heads: usize,
+    d_kv: usize,
     rel_bias: Option<&[f32]>,
     bidirectional: bool,
 ) -> Vec<f32> {
-    let mut ctx = vec![0.0f32; q_len * D_MODEL];
-    for h in 0..N_HEADS {
-        let h_off = h * D_KV;
+    let inner_dim = n_heads * d_kv;
+    let mut ctx = vec![0.0f32; q_len * inner_dim];
+    for h in 0..n_heads {
+        let h_off = h * d_kv;
         for qi in 0..q_len {
             let abs_q = q_pos_offset + qi;
             let mut scores = vec![0.0f32; kv_len];
             for kj in 0..kv_len {
                 let mut dot = 0.0f32;
-                let q_slice = &q[qi * D_MODEL + h_off..qi * D_MODEL + h_off + D_KV];
-                let k_slice = &k[kj * D_MODEL + h_off..kj * D_MODEL + h_off + D_KV];
-                for d in 0..D_KV {
+                let q_slice = &q[qi * inner_dim + h_off..qi * inner_dim + h_off + d_kv];
+                let k_slice = &k[kj * inner_dim + h_off..kj * inner_dim + h_off + d_kv];
+                for d in 0..d_kv {
                     dot += q_slice[d] * k_slice[d];
                 }
                 if let Some(rb) = rel_bias {
                     let b = rel_pos_bucket(kj as i32 - abs_q as i32, bidirectional);
-                    dot += rb[b * N_HEADS + h];
+                    dot += rb[b * n_heads + h];
                 }
                 scores[kj] = dot;
             }
             softmax_row(&mut scores);
-            let out_slice = &mut ctx[qi * D_MODEL + h_off..qi * D_MODEL + h_off + D_KV];
+            let out_slice = &mut ctx[qi * inner_dim + h_off..qi * inner_dim + h_off + d_kv];
             for kj in 0..kv_len {
                 let w = scores[kj];
                 if w == 0.0 {
                     continue;
                 }
-                let v_slice = &v[kj * D_MODEL + h_off..kj * D_MODEL + h_off + D_KV];
-                for d in 0..D_KV {
+                let v_slice = &v[kj * inner_dim + h_off..kj * inner_dim + h_off + d_kv];
+                for d in 0..d_kv {
                     out_slice[d] += w * v_slice[d];
                 }
             }
@@ -445,11 +270,11 @@ impl UnigramTokenizer {
     }
 }
 
-fn dequant_u8_table(t: &RawTensor, scale: f32, zp: f32) -> Vec<f32> {
-    t.raw.iter().map(|&b| ((b as f32) - zp) * scale).collect()
-}
-
 pub struct SpeakyT5Model {
+    d_model: usize,
+    n_heads: usize,
+    d_kv: usize,
+    prompt_prefix: &'static str,
     tok: UnigramTokenizer,
     emb: Vec<f32>,
     enc_rb: Vec<f32>,
@@ -465,112 +290,290 @@ impl SpeakyT5Model {
     pub fn load(model_dir: &str) -> Result<Self, String> {
         let dir = Path::new(model_dir);
         let tok = UnigramTokenizer::from_file(&dir.join("tokenizer.json"))?;
-        let enc_inits = parse_onnx_initializers(&dir.join("encoder_model_quant.onnx"))?;
-        let dec_inits = parse_onnx_initializers(&dir.join("init_decoder_quant.onnx"))?;
 
-        let emb_t = enc_inits
-            .get("encoder.embed_tokens.weight_quantized")
-            .ok_or_else(|| "missing embed_tokens".to_string())?;
-        let emb_scale = enc_inits["encoder.embed_tokens.weight_scale"].floats[0];
-        let emb_zp = *enc_inits["encoder.embed_tokens.weight_zero_point"]
-            .ints
-            .first()
-            .unwrap_or(&0) as f32;
+        let enc_path = if dir.join("encoder_model_quant.onnx").exists() {
+            dir.join("encoder_model_quant.onnx")
+        } else {
+            dir.join("encoder_model_quantized.onnx")
+        };
+        let dec_path = if dir.join("init_decoder_quant.onnx").exists() {
+            dir.join("init_decoder_quant.onnx")
+        } else if dir.join("decoder_model_merged_quantized.onnx").exists() {
+            dir.join("decoder_model_merged_quantized.onnx")
+        } else {
+            dir.join("init_decoder_model_quantized.onnx")
+        };
+
+        let enc = parse_onnx(&enc_path)?;
+        let dec = parse_onnx(&dec_path)?;
+
+        let emb_t = find_tensor_by_suffix(&enc.inits, &[
+            "encoder.embed_tokens.weight_quantized",
+            "embed_tokens.weight_quantized",
+        ])
+        .ok_or_else(|| "missing embed_tokens".to_string())?;
+        let emb_scale = find_tensor_by_suffix(&enc.inits, &[
+            "encoder.embed_tokens.weight_scale",
+            "embed_tokens.weight_scale",
+        ])
+        .ok_or_else(|| "missing embed_tokens scale".to_string())?
+        .floats[0];
+        let emb_zp = find_tensor_by_suffix(&enc.inits, &[
+            "encoder.embed_tokens.weight_zero_point",
+            "embed_tokens.weight_zero_point",
+        ])
+        .and_then(|t| t.ints.first().copied())
+        .unwrap_or(0) as f32;
         let emb = dequant_u8_table(emb_t, emb_scale, emb_zp);
 
-        let enc_rb_scale =
-            enc_inits["encoder.block.0.layer.0.SelfAttention.relative_attention_bias.weight_scale"]
-                .floats[0];
-        let enc_rb_zp = *enc_inits
-            ["encoder.block.0.layer.0.SelfAttention.relative_attention_bias.weight_zero_point"]
-            .ints
-            .first()
-            .unwrap_or(&0) as f32;
-        let enc_rb = dequant_u8_table(
-            &enc_inits
-                ["encoder.block.0.layer.0.SelfAttention.relative_attention_bias.weight_quantized"],
-            enc_rb_scale,
-            enc_rb_zp,
-        );
+        let enc_rb_t = find_tensor_by_suffix(&enc.inits, &[
+            "encoder.block.0.layer.0.SelfAttention.relative_attention_bias.weight_quantized",
+            "block.0.layer.0.SelfAttention.relative_attention_bias.weight_quantized",
+        ])
+        .ok_or_else(|| "missing enc relative_attention_bias".to_string())?;
+        let enc_rb_scale = find_tensor_by_suffix(&enc.inits, &[
+            "encoder.block.0.layer.0.SelfAttention.relative_attention_bias.weight_scale",
+            "block.0.layer.0.SelfAttention.relative_attention_bias.weight_scale",
+        ])
+        .unwrap()
+        .floats[0];
+        let enc_rb_zp = find_tensor_by_suffix(&enc.inits, &[
+            "encoder.block.0.layer.0.SelfAttention.relative_attention_bias.weight_zero_point",
+            "block.0.layer.0.SelfAttention.relative_attention_bias.weight_zero_point",
+        ])
+        .and_then(|t| t.ints.first().copied())
+        .unwrap_or(0) as f32;
+        let enc_rb = dequant_u8_table(enc_rb_t, enc_rb_scale, enc_rb_zp);
 
-        let dec_rb_scale =
-            dec_inits["decoder.block.0.layer.0.SelfAttention.relative_attention_bias.weight_scale"]
-                .floats[0];
-        let dec_rb_zp = *dec_inits
-            ["decoder.block.0.layer.0.SelfAttention.relative_attention_bias.weight_zero_point"]
-            .ints
-            .first()
-            .unwrap_or(&0) as f32;
-        let dec_rb = dequant_u8_table(
-            &dec_inits
-                ["decoder.block.0.layer.0.SelfAttention.relative_attention_bias.weight_quantized"],
-            dec_rb_scale,
-            dec_rb_zp,
-        );
+        let dec_rb_t = find_tensor_by_suffix(&dec.inits, &[
+            "decoder.block.0.layer.0.SelfAttention.relative_attention_bias.weight_quantized",
+            "decoder.block.0.layer.0.SelfAttention.relative_attention_bias.weight_merged_0_quantized",
+        ])
+        .ok_or_else(|| "missing dec relative_attention_bias".to_string())?;
+        let dec_rb_scale = find_tensor_by_suffix(&dec.inits, &[
+            "decoder.block.0.layer.0.SelfAttention.relative_attention_bias.weight_scale",
+            "decoder.block.0.layer.0.SelfAttention.relative_attention_bias.weight_merged_0_scale",
+        ])
+        .unwrap()
+        .floats[0];
+        let dec_rb_zp = find_tensor_by_suffix(&dec.inits, &[
+            "decoder.block.0.layer.0.SelfAttention.relative_attention_bias.weight_zero_point",
+            "decoder.block.0.layer.0.SelfAttention.relative_attention_bias.weight_merged_0_zero_point",
+        ])
+        .and_then(|t| t.ints.first().copied())
+        .unwrap_or(0) as f32;
+        let dec_rb = dequant_u8_table(dec_rb_t, dec_rb_scale, dec_rb_zp);
 
-        let enc_mm = sorted_matmul_prefixes(&enc_inits);
-        if enc_mm.len() != N_LAYERS * 6 {
-            return Err(format!("unexpected encoder layers count: {}", enc_mm.len()));
-        }
-        let mut enc_blocks = Vec::with_capacity(N_LAYERS);
-        for b in 0..N_LAYERS {
-            let base = b * 6;
-            enc_blocks.push(EncBlock {
-                ln0: enc_inits[&format!("encoder.block.{b}.layer.0.layer_norm.weight")]
-                    .floats
-                    .clone(),
-                attn: BlockAttn {
-                    q: QLinear::from_inits(&enc_inits, &enc_mm[base])?,
-                    k: QLinear::from_inits(&enc_inits, &enc_mm[base + 1])?,
-                    v: QLinear::from_inits(&enc_inits, &enc_mm[base + 2])?,
-                    o: QLinear::from_inits(&enc_inits, &enc_mm[base + 3])?,
-                },
-                ln1: enc_inits[&format!("encoder.block.{b}.layer.1.layer_norm.weight")]
-                    .floats
-                    .clone(),
-                wi: QLinear::from_inits(&enc_inits, &enc_mm[base + 4])?,
-                wo: QLinear::from_inits(&enc_inits, &enc_mm[base + 5])?,
-            });
-        }
-        let enc_final_ln = enc_inits["encoder.final_layer_norm.weight"].floats.clone();
+        let enc_final_ln = find_tensor_by_suffix(&enc.inits, &[
+            "encoder.final_layer_norm.weight",
+            "final_layer_norm.weight",
+        ])
+        .ok_or_else(|| "missing encoder final_layer_norm".to_string())?
+        .floats
+        .clone();
 
-        let dec_mm = sorted_matmul_prefixes(&dec_inits);
-        if dec_mm.len() != N_LAYERS * 10 + 1 {
-            return Err(format!("unexpected decoder layers count: {}", dec_mm.len()));
+        let dec_final_ln = find_tensor_by_suffix(&dec.inits, &[
+            "decoder.final_layer_norm.weight",
+            "decoder.final_layer_norm.weight_merged_0",
+        ])
+        .ok_or_else(|| "missing decoder final_layer_norm".to_string())?
+        .floats
+        .clone();
+
+        let d_model = enc_final_ln.len();
+        let n_heads = enc_rb_t.dims.get(1).copied().unwrap_or(4);
+
+        let mut n_layers = 0usize;
+        while find_tensor_by_suffix(&enc.inits, &[
+            &format!("encoder.block.{n_layers}.layer.0.layer_norm.weight"),
+            &format!("block.{n_layers}.layer.0.layer_norm.weight"),
+        ])
+        .is_some()
+        {
+            n_layers += 1;
         }
-        let mut dec_blocks = Vec::with_capacity(N_LAYERS);
-        for b in 0..N_LAYERS {
-            let base = b * 10;
-            dec_blocks.push(DecBlock {
-                ln0: dec_inits[&format!("decoder.block.{b}.layer.0.layer_norm.weight")]
-                    .floats
-                    .clone(),
-                self_attn: BlockAttn {
-                    q: QLinear::from_inits(&dec_inits, &dec_mm[base])?,
-                    k: QLinear::from_inits(&dec_inits, &dec_mm[base + 1])?,
-                    v: QLinear::from_inits(&dec_inits, &dec_mm[base + 2])?,
-                    o: QLinear::from_inits(&dec_inits, &dec_mm[base + 3])?,
-                },
-                ln1: dec_inits[&format!("decoder.block.{b}.layer.1.layer_norm.weight")]
-                    .floats
-                    .clone(),
-                cross_attn: BlockAttn {
-                    q: QLinear::from_inits(&dec_inits, &dec_mm[base + 4])?,
-                    k: QLinear::from_inits(&dec_inits, &dec_mm[base + 5])?,
-                    v: QLinear::from_inits(&dec_inits, &dec_mm[base + 6])?,
-                    o: QLinear::from_inits(&dec_inits, &dec_mm[base + 7])?,
-                },
-                ln2: dec_inits[&format!("decoder.block.{b}.layer.2.layer_norm.weight")]
-                    .floats
-                    .clone(),
-                wi: QLinear::from_inits(&dec_inits, &dec_mm[base + 8])?,
-                wo: QLinear::from_inits(&dec_inits, &dec_mm[base + 9])?,
-            });
+        if n_layers == 0 {
+            return Err("no T5 encoder blocks found".to_string());
         }
-        let dec_final_ln = dec_inits["decoder.final_layer_norm.weight"].floats.clone();
-        let lm_head = QLinear::from_inits(&dec_inits, &dec_mm[N_LAYERS * 10])?;
+
+        let is_named_coedit = find_node_weight(&enc.matmul_nodes, "DenseReluDense/wi_0/").is_some();
+
+        let mut enc_blocks = Vec::with_capacity(n_layers);
+        let mut dec_blocks = Vec::with_capacity(n_layers);
+        let lm_head: QLinear;
+
+        if is_named_coedit {
+            for b in 0..n_layers {
+                let ln0 = find_tensor_by_suffix(&enc.inits, &[
+                    &format!("encoder.block.{b}.layer.0.layer_norm.weight"),
+                    &format!("block.{b}.layer.0.layer_norm.weight"),
+                ])
+                .unwrap()
+                .floats
+                .clone();
+                let ln1 = find_tensor_by_suffix(&enc.inits, &[
+                    &format!("encoder.block.{b}.layer.1.layer_norm.weight"),
+                    &format!("block.{b}.layer.1.layer_norm.weight"),
+                ])
+                .unwrap()
+                .floats
+                .clone();
+                let pfx = format!("block.{b}/");
+                let w = |sub: &str| -> Result<QLinear, String> {
+                    let key = format!("{pfx}{sub}");
+                    let wn = find_node_weight(&enc.matmul_nodes, &key)
+                        .ok_or_else(|| format!("missing encoder node {key}"))?;
+                    QLinear::from_weight_tensor(&enc.inits, wn, None)
+                };
+                enc_blocks.push(EncBlock {
+                    ln0,
+                    attn: BlockAttn {
+                        q: w("layer.0/SelfAttention/q/")?,
+                        k: w("layer.0/SelfAttention/k/")?,
+                        v: w("layer.0/SelfAttention/v/")?,
+                        o: w("layer.0/SelfAttention/o/")?,
+                    },
+                    ln1,
+                    ffn: FfnLayer::GatedGelu {
+                        wi_0: w("layer.1/DenseReluDense/wi_0/")?,
+                        wi_1: w("layer.1/DenseReluDense/wi_1/")?,
+                        wo: w("layer.1/DenseReluDense/wo/")?,
+                    },
+                });
+            }
+
+            for b in 0..n_layers {
+                let ln0 = find_tensor_by_suffix(&dec.inits, &[
+                    &format!("decoder.block.{b}.layer.0.layer_norm.weight_merged_0"),
+                    &format!("decoder.block.{b}.layer.0.layer_norm.weight"),
+                ])
+                .unwrap()
+                .floats
+                .clone();
+                let ln1 = find_tensor_by_suffix(&dec.inits, &[
+                    &format!("decoder.block.{b}.layer.1.layer_norm.weight_merged_0"),
+                    &format!("decoder.block.{b}.layer.1.layer_norm.weight"),
+                ])
+                .unwrap()
+                .floats
+                .clone();
+                let ln2 = find_tensor_by_suffix(&dec.inits, &[
+                    &format!("decoder.block.{b}.layer.2.layer_norm.weight_merged_0"),
+                    &format!("decoder.block.{b}.layer.2.layer_norm.weight"),
+                ])
+                .unwrap()
+                .floats
+                .clone();
+                let pfx = format!("decoder/block.{b}/");
+                let w = |sub: &str| -> Result<QLinear, String> {
+                    let key = format!("{pfx}{sub}");
+                    let wn = find_node_weight(&dec.matmul_nodes, &key)
+                        .ok_or_else(|| format!("missing decoder node {key}"))?;
+                    QLinear::from_weight_tensor(&dec.inits, wn, None)
+                };
+                dec_blocks.push(DecBlock {
+                    ln0,
+                    self_attn: BlockAttn {
+                        q: w("layer.0/SelfAttention/q/")?,
+                        k: w("layer.0/SelfAttention/k/")?,
+                        v: w("layer.0/SelfAttention/v/")?,
+                        o: w("layer.0/SelfAttention/o/")?,
+                    },
+                    ln1,
+                    cross_attn: BlockAttn {
+                        q: w("layer.1/EncDecAttention/q/")?,
+                        k: w("layer.1/EncDecAttention/k/")?,
+                        v: w("layer.1/EncDecAttention/v/")?,
+                        o: w("layer.1/EncDecAttention/o/")?,
+                    },
+                    ln2,
+                    ffn: FfnLayer::GatedGelu {
+                        wi_0: w("layer.2/DenseReluDense/wi_0/")?,
+                        wi_1: w("layer.2/DenseReluDense/wi_1/")?,
+                        wo: w("layer.2/DenseReluDense/wo/")?,
+                    },
+                });
+            }
+            let lm_w = find_node_weight(&dec.matmul_nodes, "/lm_head/")
+                .ok_or_else(|| "missing /lm_head/ node".to_string())?;
+            lm_head = QLinear::from_weight_tensor(&dec.inits, lm_w, None)?;
+        } else {
+            let enc_mm = sorted_matmul_names(&enc.inits);
+            if enc_mm.len() != n_layers * 6 {
+                return Err(format!("unexpected encoder layers count: {}", enc_mm.len()));
+            }
+            for b in 0..n_layers {
+                let base = b * 6;
+                enc_blocks.push(EncBlock {
+                    ln0: enc.inits[&format!("encoder.block.{b}.layer.0.layer_norm.weight")]
+                        .floats
+                        .clone(),
+                    attn: BlockAttn {
+                        q: QLinear::from_weight_tensor(&enc.inits, &enc_mm[base], None)?,
+                        k: QLinear::from_weight_tensor(&enc.inits, &enc_mm[base + 1], None)?,
+                        v: QLinear::from_weight_tensor(&enc.inits, &enc_mm[base + 2], None)?,
+                        o: QLinear::from_weight_tensor(&enc.inits, &enc_mm[base + 3], None)?,
+                    },
+                    ln1: enc.inits[&format!("encoder.block.{b}.layer.1.layer_norm.weight")]
+                        .floats
+                        .clone(),
+                    ffn: FfnLayer::Relu {
+                        wi: QLinear::from_weight_tensor(&enc.inits, &enc_mm[base + 4], None)?,
+                        wo: QLinear::from_weight_tensor(&enc.inits, &enc_mm[base + 5], None)?,
+                    },
+                });
+            }
+
+            let dec_mm = sorted_matmul_names(&dec.inits);
+            if dec_mm.len() != n_layers * 10 + 1 {
+                return Err(format!("unexpected decoder layers count: {}", dec_mm.len()));
+            }
+            for b in 0..n_layers {
+                let base = b * 10;
+                dec_blocks.push(DecBlock {
+                    ln0: dec.inits[&format!("decoder.block.{b}.layer.0.layer_norm.weight")]
+                        .floats
+                        .clone(),
+                    self_attn: BlockAttn {
+                        q: QLinear::from_weight_tensor(&dec.inits, &dec_mm[base], None)?,
+                        k: QLinear::from_weight_tensor(&dec.inits, &dec_mm[base + 1], None)?,
+                        v: QLinear::from_weight_tensor(&dec.inits, &dec_mm[base + 2], None)?,
+                        o: QLinear::from_weight_tensor(&dec.inits, &dec_mm[base + 3], None)?,
+                    },
+                    ln1: dec.inits[&format!("decoder.block.{b}.layer.1.layer_norm.weight")]
+                        .floats
+                        .clone(),
+                    cross_attn: BlockAttn {
+                        q: QLinear::from_weight_tensor(&dec.inits, &dec_mm[base + 4], None)?,
+                        k: QLinear::from_weight_tensor(&dec.inits, &dec_mm[base + 5], None)?,
+                        v: QLinear::from_weight_tensor(&dec.inits, &dec_mm[base + 6], None)?,
+                        o: QLinear::from_weight_tensor(&dec.inits, &dec_mm[base + 7], None)?,
+                    },
+                    ln2: dec.inits[&format!("decoder.block.{b}.layer.2.layer_norm.weight")]
+                        .floats
+                        .clone(),
+                    ffn: FfnLayer::Relu {
+                        wi: QLinear::from_weight_tensor(&dec.inits, &dec_mm[base + 8], None)?,
+                        wo: QLinear::from_weight_tensor(&dec.inits, &dec_mm[base + 9], None)?,
+                    },
+                });
+            }
+            lm_head = QLinear::from_weight_tensor(&dec.inits, &dec_mm[n_layers * 10], None)?;
+        }
+
+        let inner_dim = enc_blocks[0].attn.q.n;
+        let d_kv = inner_dim / n_heads;
+        let prompt_prefix = if is_named_coedit {
+            "Fix grammatical errors in this sentence: "
+        } else {
+            ""
+        };
 
         Ok(Self {
+            d_model,
+            n_heads,
+            d_kv,
+            prompt_prefix,
             tok,
             emb,
             enc_rb,
@@ -584,66 +587,67 @@ impl SpeakyT5Model {
     }
 
     fn run_chunk(&self, chunk: &str) -> String {
-        let ids = self.tok.encode(chunk);
+        let prompt = if self.prompt_prefix.is_empty() {
+            chunk.to_string()
+        } else {
+            format!("{}{}", self.prompt_prefix, chunk)
+        };
+        let ids = self.tok.encode(&prompt);
         let slen = ids.len();
         if slen <= 1 || slen > 256 {
             return chunk.to_string();
         }
 
-        let mut h = vec![0.0f32; slen * D_MODEL];
+        let d_model = self.d_model;
+        let n_layers = self.dec_blocks.len();
+
+        let mut h = vec![0.0f32; slen * d_model];
         for (i, &id) in ids.iter().enumerate() {
-            let idx = (id as usize) * D_MODEL;
-            if idx + D_MODEL <= self.emb.len() {
-                h[i * D_MODEL..(i + 1) * D_MODEL].copy_from_slice(&self.emb[idx..idx + D_MODEL]);
+            let idx = (id as usize) * d_model;
+            if idx + d_model <= self.emb.len() {
+                h[i * d_model..(i + 1) * d_model].copy_from_slice(&self.emb[idx..idx + d_model]);
             }
         }
         for b in &self.enc_blocks {
-            let n0 = rms_norm(&h, slen, &b.ln0);
+            let n0 = rms_norm(&h, slen, d_model, &b.ln0);
             let q = b.attn.q.forward(&n0, slen);
             let k = b.attn.k.forward(&n0, slen);
             let v = b.attn.v.forward(&n0, slen);
-            let a = run_attn_qkv(&b.attn, &q, slen, 0, &k, &v, slen, Some(&self.enc_rb), true);
+            let a = run_attn_qkv(&b.attn, &q, slen, 0, &k, &v, slen, self.n_heads, self.d_kv, Some(&self.enc_rb), true);
             for i in 0..h.len() {
                 h[i] += a[i];
             }
-            let n1 = rms_norm(&h, slen, &b.ln1);
-            let mut f = b.wi.forward(&n1, slen);
-            for val in &mut f {
-                if *val < 0.0 {
-                    *val = 0.0;
-                }
-            }
-            let o = b.wo.forward(&f, slen);
+            let n1 = rms_norm(&h, slen, d_model, &b.ln1);
+            let o = b.ffn.forward(&n1, slen);
             for i in 0..h.len() {
                 h[i] += o[i];
             }
         }
-        let enc_out = rms_norm(&h, slen, &self.enc_final_ln);
+        let enc_out = rms_norm(&h, slen, d_model, &self.enc_final_ln);
 
-        // Precompute cross-attention K and V once for the whole utterance.
-        let mut cross_kv: Vec<(Vec<f32>, Vec<f32>)> = Vec::with_capacity(N_LAYERS);
+        let mut cross_kv: Vec<(Vec<f32>, Vec<f32>)> = Vec::with_capacity(n_layers);
         for b in &self.dec_blocks {
             let ck = b.cross_attn.k.forward(&enc_out, slen);
             let cv = b.cross_attn.v.forward(&enc_out, slen);
             cross_kv.push((ck, cv));
         }
 
-        let mut self_k_cache: Vec<Vec<f32>> = (0..N_LAYERS).map(|_| Vec::new()).collect();
-        let mut self_v_cache: Vec<Vec<f32>> = (0..N_LAYERS).map(|_| Vec::new()).collect();
+        let mut self_k_cache: Vec<Vec<f32>> = (0..n_layers).map(|_| Vec::new()).collect();
+        let mut self_v_cache: Vec<Vec<f32>> = (0..n_layers).map(|_| Vec::new()).collect();
 
         let max_steps = (slen * 2 + 12).min(128);
         let mut out_ids = Vec::with_capacity(max_steps);
-        let mut cur_token = 0u32; // <pad> = decoder_start_token_id
+        let mut cur_token = 0u32;
 
         for step in 0..max_steps {
-            let idx = (cur_token as usize) * D_MODEL;
-            let mut dh = vec![0.0f32; D_MODEL];
-            if idx + D_MODEL <= self.emb.len() {
-                dh.copy_from_slice(&self.emb[idx..idx + D_MODEL]);
+            let idx = (cur_token as usize) * d_model;
+            let mut dh = vec![0.0f32; d_model];
+            if idx + d_model <= self.emb.len() {
+                dh.copy_from_slice(&self.emb[idx..idx + d_model]);
             }
 
             for (bi, b) in self.dec_blocks.iter().enumerate() {
-                let n0 = rms_norm(&dh, 1, &b.ln0);
+                let n0 = rms_norm(&dh, 1, d_model, &b.ln0);
                 let q = b.self_attn.q.forward(&n0, 1);
                 let k_new = b.self_attn.k.forward(&n0, 1);
                 let v_new = b.self_attn.v.forward(&n0, 1);
@@ -657,14 +661,16 @@ impl SpeakyT5Model {
                     &self_k_cache[bi],
                     &self_v_cache[bi],
                     step + 1,
+                    self.n_heads,
+                    self.d_kv,
                     Some(&self.dec_rb),
                     false,
                 );
-                for i in 0..D_MODEL {
+                for i in 0..d_model {
                     dh[i] += sa[i];
                 }
 
-                let n1 = rms_norm(&dh, 1, &b.ln1);
+                let n1 = rms_norm(&dh, 1, d_model, &b.ln1);
                 let cq = b.cross_attn.q.forward(&n1, 1);
                 let ca = run_attn_qkv(
                     &b.cross_attn,
@@ -674,27 +680,23 @@ impl SpeakyT5Model {
                     &cross_kv[bi].0,
                     &cross_kv[bi].1,
                     slen,
+                    self.n_heads,
+                    self.d_kv,
                     None,
                     true,
                 );
-                for i in 0..D_MODEL {
+                for i in 0..d_model {
                     dh[i] += ca[i];
                 }
 
-                let n2 = rms_norm(&dh, 1, &b.ln2);
-                let mut f = b.wi.forward(&n2, 1);
-                for val in &mut f {
-                    if *val < 0.0 {
-                        *val = 0.0;
-                    }
-                }
-                let o = b.wo.forward(&f, 1);
-                for i in 0..D_MODEL {
+                let n2 = rms_norm(&dh, 1, d_model, &b.ln2);
+                let o = b.ffn.forward(&n2, 1);
+                for i in 0..d_model {
                     dh[i] += o[i];
                 }
             }
 
-            let dnorm = rms_norm(&dh, 1, &self.dec_final_ln);
+            let dnorm = rms_norm(&dh, 1, d_model, &self.dec_final_ln);
             let logits = self.lm_head.forward(&dnorm, 1);
             let next_id = logits
                 .iter()
@@ -706,7 +708,6 @@ impl SpeakyT5Model {
             if next_id == 1 {
                 break;
             }
-            // Guard against repetition loops.
             let n_out = out_ids.len();
             if n_out >= 3 && out_ids[n_out - 3..].iter().all(|&t| t == next_id) {
                 break;
@@ -728,20 +729,21 @@ impl SpeakyT5Model {
         if trimmed.is_empty() {
             return String::new();
         }
-        // Process manageable sentence/word chunks so long dictations stay fast & accurate.
-        let chunks = split_chunks(trimmed, 36);
+        let max_words = if self.prompt_prefix.is_empty() { 36 } else { 28 };
+        let chunks = split_chunks(trimmed, max_words, !self.prompt_prefix.is_empty());
         let cleaned: Vec<String> = chunks.into_iter().map(|c| self.run_chunk(&c)).collect();
         cleaned.join(" ")
     }
 }
 
-fn split_chunks(text: &str, max_words: usize) -> Vec<String> {
+fn split_chunks(text: &str, max_words: usize, split_every_sentence: bool) -> Vec<String> {
     let mut chunks = Vec::new();
     let mut current = Vec::new();
     for word in text.split_whitespace() {
         current.push(word);
         let ends_sentence = word.ends_with('.') || word.ends_with('?') || word.ends_with('!');
-        if current.len() >= max_words || (ends_sentence && current.len() >= 6) {
+        let min_sentence_words = if split_every_sentence { 2 } else { 6 };
+        if current.len() >= max_words || (ends_sentence && current.len() >= min_sentence_words) {
             chunks.push(current.join(" "));
             current.clear();
         }

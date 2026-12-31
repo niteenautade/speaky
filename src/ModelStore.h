@@ -1,4 +1,5 @@
 #import <Foundation/Foundation.h>
+#import "AppSettings.h"
 #import "ModelCatalog.h"
 
 NS_ASSUME_NONNULL_BEGIN
@@ -40,6 +41,15 @@ typedef void (^ModelDownloadCompletionBlock)(ModelFiles * _Nullable files, NSErr
 - (void)ensureT5GrammarAvailableWithProgress:(ModelDownloadProgressBlock)progress
                                   completion:(void (^)(NSURL * _Nullable modelDir, NSError * _Nullable error))completion;
 - (BOOL)deleteT5GrammarWithError:(NSError * _Nullable * _Nullable)error;
+
+- (NSURL *)coeditGrammarDirectory;
+- (NSURL *)grammarDirectoryForMode:(GrammarCleanupMode)mode;
+- (BOOL)isGrammarModelDownloadedForMode:(GrammarCleanupMode)mode;
+- (void)ensureGrammarModelAvailableForMode:(GrammarCleanupMode)mode
+                                  progress:(ModelDownloadProgressBlock)progress
+                                completion:(void (^)(NSURL * _Nullable modelDir, NSError * _Nullable error))completion;
+- (BOOL)deleteGrammarModelForMode:(GrammarCleanupMode)mode
+                            error:(NSError * _Nullable * _Nullable)error;
 
 @end
 

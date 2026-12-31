@@ -24,6 +24,7 @@ typedef NS_ENUM(NSInteger, GrammarCleanupMode) {
     GrammarCleanupModeNone = 0,
     GrammarCleanupModeHarper = 1,
     GrammarCleanupModeT5Tiny = 2,
+    GrammarCleanupModeCoeditSmall = 3,
 };
 
 @interface AppSettings : NSObject
@@ -41,6 +42,7 @@ typedef NS_ENUM(NSInteger, GrammarCleanupMode) {
 @property (nonatomic, assign) BOOL removeFillerWords;
 @property (nonatomic, assign) BOOL autoPunctuateEnabled;
 @property (nonatomic, assign) BOOL autoCapitalizeEnabled;
+@property (nonatomic, assign) BOOL smartFormattingEnabled;
 @property (nonatomic, assign) BOOL nameCorrectionEnabled;
 @property (nonatomic, assign) BOOL selfCorrectionEnabled;
 @property (nonatomic, copy) NSArray<DictionaryEntry *> *dictionaryEntries;
@@ -55,6 +57,7 @@ typedef NS_ENUM(NSInteger, GrammarCleanupMode) {
 + (NSString *)displayNameForTextInsertMode:(TextInsertMode)mode;
 + (NSString *)displayNameForMicGainMode:(MicGainMode)mode;
 + (NSString *)displayNameForGrammarCleanupMode:(GrammarCleanupMode)mode;
++ (NSString *)summaryForGrammarCleanupMode:(GrammarCleanupMode)mode;
 
 @end
 

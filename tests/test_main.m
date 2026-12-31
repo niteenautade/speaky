@@ -17,6 +17,7 @@
 #import "SelfCorrectionDetector.h"
 #import "TextFormatter.h"
 #import "TinyASREngine.h"
+#import "TranscriptHistoryStore.h"
 #import "TranscriptParser.h"
 #import "WordDictionary.h"
 #import "whisper.h"
@@ -223,6 +224,10 @@ static void TestModelCatalogAndWhisperLinkage(void) {
     NSArray<ASRModelDescriptor *> *models = [ModelCatalog allModels];
     assert(models.count >= 8);
     assert([ModelCatalog modelWithID:[ModelCatalog defaultModelID]] != nil);
+    for (ASRModelDescriptor *m in models) {
+        assert(m.accuracySummary.length > 0);
+        assert(m.accuracyDetail.length > 0);
+    }
 
     BOOL sawTinyASR = NO;
     BOOL sawWhisper = NO;
@@ -334,6 +339,15 @@ static void TestGrammarCleanupAndSettings(void) {
     assert(settings.grammarCleanupMode == GrammarCleanupModeHarper);
     settings.grammarCleanupMode = GrammarCleanupModeT5Tiny;
     assert(settings.grammarCleanupMode == GrammarCleanupModeT5Tiny);
+    settings.grammarCleanupMode = GrammarCleanupModeCoeditSmall;
+    assert(settings.grammarCleanupMode == GrammarCleanupModeCoeditSmall);
+    GrammarCleanupMode allModes[] = {
+        GrammarCleanupModeNone, GrammarCleanupModeHarper, GrammarCleanupModeT5Tiny, GrammarCleanupModeCoeditSmall
+    };
+    for (size_t i = 0; i < 4; i++) {
+        assert([AppSettings displayNameForGrammarCleanupMode:allModes[i]].length > 0);
+        assert([AppSettings summaryForGrammarCleanupMode:allModes[i]].length > 0);
+    }
     [suite removePersistentDomainForName:@"com.speaky.grammar.tests"];
 
     GrammarCleanupEngine *engine = [[GrammarCleanupEngine alloc] init];
@@ -350,13 +364,37 @@ static void TestGrammarCleanupAndSettings(void) {
     NSString *articleOut = [GrammarCleanupEngine cleanupWithHarper:@"i have an apple and a orange"];
     assert([articleOut isEqualToString:@"I have an apple and an orange"]);
 
-    // Mode T5 with missing model directory gracefully falls back without losing text.
+    // Missing generative models gracefully fall back without losing text.
     NSString *fallbackOut = [engine cleanupSync:@"i goes to store" mode:GrammarCleanupModeT5Tiny modelStore:store elapsedMs:NULL];
     assert([fallbackOut isEqualToString:@"i goes to store"]);
+    NSString *coeditFallback = [engine cleanupSync:@"she dont likes apples" mode:GrammarCleanupModeCoeditSmall modelStore:store elapsedMs:NULL];
+    assert([coeditFallback isEqualToString:@"she dont likes apples"]);
+
+    // If staged /tmp/probe_coedit exists, test CoEdIT-Small end-to-end via FFI too.
+    NSFileManager *fm = [NSFileManager defaultManager];
+    NSString *coeditProbeDir = @"/tmp/probe_coedit";
+    if ([fm fileExistsAtPath:[coeditProbeDir stringByAppendingPathComponent:@"encoder_model_quantized.onnx"]]) {
+        ModelStore *stagedCoeditStore = [[ModelStore alloc] initWithModelsDirectory:[NSURL fileURLWithPath:@"/tmp/coedit_stage_root" isDirectory:YES]];
+        [fm createDirectoryAtPath:@"/tmp/coedit_stage_root" withIntermediateDirectories:YES attributes:nil error:nil];
+        [fm removeItemAtPath:stagedCoeditStore.coeditGrammarDirectory.path error:nil];
+        [fm createSymbolicLinkAtPath:stagedCoeditStore.coeditGrammarDirectory.path
+                 withDestinationPath:coeditProbeDir error:nil];
+        assert([stagedCoeditStore isGrammarModelDownloadedForMode:GrammarCleanupModeCoeditSmall]);
+
+        double ms = 0.0;
+        NSString *coeditOut = [engine cleanupSync:@"She don't likes to going to the market."
+                                             mode:GrammarCleanupModeCoeditSmall
+                                       vocabTerms:nil
+                                       modelStore:stagedCoeditStore
+                                        elapsedMs:&ms];
+        printf("  CoEdIT-Small FFI output (%.0f ms): \"%s\"\n", ms, coeditOut.UTF8String);
+        assert([coeditOut isEqualToString:@"She doesn't like going to the market."] ||
+               [coeditOut isEqualToString:@"She doesn't like to go to the market."]);
+        [fm removeItemAtPath:@"/tmp/coedit_stage_root" error:nil];
+    }
 
     // If probe T5 models exist on disk, exercise real end-to-end T5 inference through FFI too.
     NSString *probeDir = @"/tmp/probe_cleanup/models";
-    NSFileManager *fm = [NSFileManager defaultManager];
     if ([fm fileExistsAtPath:[probeDir stringByAppendingPathComponent:@"enc.onnx"]]) {
         // Note: ModelStore expects HuggingFace filenames; run direct C FFI via staged symlinks if present
         NSString *stagedDir = @"/tmp/speaky_t5_test_stage";
@@ -481,6 +519,421 @@ static void TestTextFormatterAndNameCorrection(void) {
     printf("[PASS] TextFormatter, personal-vocab name correction & Harper preservation tests\n");
 }
 
+static void TestSmartFormattingAndSettings(void) {
+    NSUserDefaults *suite = [[NSUserDefaults alloc] initWithSuiteName:@"com.speaky.smartformat.tests"];
+    [suite removePersistentDomainForName:@"com.speaky.smartformat.tests"];
+    AppSettings *settings = [[AppSettings alloc] initWithUserDefaults:suite];
+    assert(settings.smartFormattingEnabled == YES);
+    settings.smartFormattingEnabled = NO;
+    assert(settings.smartFormattingEnabled == NO);
+    [suite removePersistentDomainForName:@"com.speaky.smartformat.tests"];
+
+    NSString *legacy = [TextFormatter formatText:@"meet at three thirty pm and save fifty percent"
+                                  spokenCuesPunct:NO
+                                    terminalPunct:NO
+                                   autoCapitalize:NO];
+    assert([legacy isEqualToString:@"meet at three thirty pm and save fifty percent"]);
+
+    NSString *disabled = [TextFormatter formatText:@"meet at three thirty pm and save fifty percent"
+                                   spokenCuesPunct:NO
+                                     terminalPunct:NO
+                                    autoCapitalize:NO
+                                   smartFormatting:NO];
+    assert([disabled isEqualToString:@"meet at three thirty pm and save fifty percent"]);
+
+    NSString *paragraphBreak = [TextFormatter formatText:@"first thought paragraph break second thought"
+                                          spokenCuesPunct:NO
+                                            terminalPunct:NO
+                                           autoCapitalize:YES
+                                          smartFormatting:YES];
+    assert([paragraphBreak isEqualToString:@"First thought\n\nSecond thought"]);
+
+    NSString *newLine = [TextFormatter formatText:@"alpha line new line beta line"
+                                  spokenCuesPunct:NO
+                                    terminalPunct:NO
+                                   autoCapitalize:YES
+                                  smartFormatting:YES];
+    assert([newLine isEqualToString:@"Alpha line\nBeta line"]);
+
+    NSString *newParagraph = [TextFormatter formatText:@"alpha new paragraph beta"
+                                        spokenCuesPunct:NO
+                                          terminalPunct:NO
+                                         autoCapitalize:YES
+                                        smartFormatting:YES];
+    assert([newParagraph isEqualToString:@"Alpha\n\nBeta"]);
+
+    NSString *bullet = [TextFormatter formatText:@"bullet point milk"
+                                 spokenCuesPunct:NO
+                                   terminalPunct:NO
+                                  autoCapitalize:NO
+                                 smartFormatting:YES];
+    assert([bullet isEqualToString:@"• milk"]);
+
+    NSString *bullets = [TextFormatter formatText:@"bullet point milk bullet point eggs"
+                                  spokenCuesPunct:NO
+                                    terminalPunct:NO
+                                   autoCapitalize:YES
+                                  smartFormatting:YES];
+    assert([bullets isEqualToString:@"• Milk\n• Eggs"]);
+
+    NSString *numbered = [TextFormatter formatText:@"numbered list number one buy milk number two walk the dog"
+                                   spokenCuesPunct:NO
+                                     terminalPunct:NO
+                                    autoCapitalize:YES
+                                   smartFormatting:YES];
+    assert([numbered isEqualToString:@"1. Buy milk\n2. Walk the dog"]);
+
+    NSString *ordinary = [TextFormatter formatText:@"the first time and the second time"
+                                   spokenCuesPunct:NO
+                                     terminalPunct:NO
+                                    autoCapitalize:NO
+                                   smartFormatting:YES];
+    assert([ordinary isEqualToString:@"the first time and the second time"]);
+
+    NSString *numberOneProse = [TextFormatter formatText:@"this is number one on the chart"
+                                         spokenCuesPunct:NO
+                                           terminalPunct:NO
+                                          autoCapitalize:NO
+                                         smartFormatting:YES];
+    assert([numberOneProse isEqualToString:@"this is number one on the chart"]);
+
+    NSString *dateMonthDayYear = [TextFormatter formatText:@"January fifth twenty twenty six"
+                                            spokenCuesPunct:NO
+                                              terminalPunct:NO
+                                             autoCapitalize:YES
+                                            smartFormatting:YES];
+    assert([dateMonthDayYear isEqualToString:@"January 5, 2026"]);
+
+    NSString *dateDayOfMonth = [TextFormatter formatText:@"the fifth of January"
+                                         spokenCuesPunct:NO
+                                           terminalPunct:NO
+                                          autoCapitalize:YES
+                                         smartFormatting:YES];
+    assert([dateDayOfMonth isEqualToString:@"January 5"]);
+
+    NSString *dateCardinalDay = [TextFormatter formatText:@"January five"
+                                          spokenCuesPunct:NO
+                                            terminalPunct:NO
+                                           autoCapitalize:YES
+                                          smartFormatting:YES];
+    assert([dateCardinalDay isEqualToString:@"January 5"]);
+
+    NSString *dateDayOfMonthYear = [TextFormatter formatText:@"the fifth of January twenty twenty six"
+                                             spokenCuesPunct:NO
+                                               terminalPunct:NO
+                                              autoCapitalize:YES
+                                             smartFormatting:YES];
+    assert([dateDayOfMonthYear isEqualToString:@"January 5, 2026"]);
+
+    NSString *mayAsModal = [TextFormatter formatText:@"i may one day go"
+                                     spokenCuesPunct:NO
+                                       terminalPunct:NO
+                                      autoCapitalize:YES
+                                     smartFormatting:YES];
+    assert([mayAsModal isEqualToString:@"I may one day go"]);
+
+    NSString *mayAsMonth = [TextFormatter formatText:@"on may fifth"
+                                     spokenCuesPunct:NO
+                                       terminalPunct:NO
+                                      autoCapitalize:YES
+                                     smartFormatting:YES];
+    assert([mayAsMonth isEqualToString:@"On May 5"]);
+
+    NSString *timeClock = [TextFormatter formatText:@"three thirty pm"
+                                           spokenCuesPunct:NO
+                                             terminalPunct:NO
+                                            autoCapitalize:YES
+                                           smartFormatting:YES];
+    assert([timeClock isEqualToString:@"3:30 PM"]);
+
+    NSString *timeHour = [TextFormatter formatText:@"three pm"
+                                   spokenCuesPunct:NO
+                                     terminalPunct:NO
+                                    autoCapitalize:YES
+                                   smartFormatting:YES];
+    assert([timeHour isEqualToString:@"3 PM"]);
+
+    NSString *timeHalfPast = [TextFormatter formatText:@"half past three"
+                                       spokenCuesPunct:NO
+                                         terminalPunct:NO
+                                        autoCapitalize:YES
+                                       smartFormatting:YES];
+    assert([timeHalfPast isEqualToString:@"3:30"]);
+
+    NSString *timeQuarterTo = [TextFormatter formatText:@"quarter to four"
+                                        spokenCuesPunct:NO
+                                          terminalPunct:NO
+                                         autoCapitalize:YES
+                                        smartFormatting:YES];
+    assert([timeQuarterTo isEqualToString:@"3:45"]);
+
+    NSString *timeOClock = [TextFormatter formatText:@"three o'clock"
+                                     spokenCuesPunct:NO
+                                       terminalPunct:NO
+                                      autoCapitalize:YES
+                                     smartFormatting:YES];
+    assert([timeOClock isEqualToString:@"3:00"]);
+
+    NSString *cardinal = [TextFormatter formatText:@"twenty five"
+                                   spokenCuesPunct:NO
+                                     terminalPunct:NO
+                                    autoCapitalize:NO
+                                   smartFormatting:YES];
+    assert([cardinal isEqualToString:@"25"]);
+
+    NSString *decimal = [TextFormatter formatText:@"three point five"
+                                  spokenCuesPunct:NO
+                                    terminalPunct:NO
+                                   autoCapitalize:NO
+                                  smartFormatting:YES];
+    assert([decimal isEqualToString:@"3.5"]);
+
+    NSString *percent = [TextFormatter formatText:@"fifty percent"
+                                  spokenCuesPunct:NO
+                                    terminalPunct:NO
+                                   autoCapitalize:NO
+                                  smartFormatting:YES];
+    assert([percent isEqualToString:@"50%"]);
+
+    NSString *loneOne = [TextFormatter formatText:@"one of the best"
+                                 spokenCuesPunct:NO
+                                   terminalPunct:NO
+                                  autoCapitalize:NO
+                                 smartFormatting:YES];
+    assert([loneOne isEqualToString:@"one of the best"]);
+
+    NSString *compoundOne = [TextFormatter formatText:@"twenty one"
+                                      spokenCuesPunct:NO
+                                        terminalPunct:NO
+                                       autoCapitalize:NO
+                                      smartFormatting:YES];
+    assert([compoundOne isEqualToString:@"21"]);
+
+    printf("[PASS] Smart formatting & AppSettings toggle tests\n");
+}
+
+static NSURL *MakeHistoryTestRoot(NSString *label) {
+    NSURL *base = [NSURL fileURLWithPath:NSTemporaryDirectory() isDirectory:YES];
+    return [base URLByAppendingPathComponent:[NSString stringWithFormat:@"speaky-history-%@-%@", label, NSUUID.UUID.UUIDString]
+                                isDirectory:YES];
+}
+
+static NSData *MakeHistoryTestPCM(NSUInteger frames) {
+    NSMutableData *data = [NSMutableData dataWithLength:frames * sizeof(float)];
+    float *samples = (float *)data.mutableBytes;
+    for (NSUInteger i = 0; i < frames; i++) {
+        samples[i] = 0.5f * sinf((float)i * 0.1f);
+    }
+    return data;
+}
+
+static TranscriptHistoryEntry *AddHistoryTestEntry(TranscriptHistoryStore *store,
+                                                   NSString *rawText,
+                                                   NSString *correctedText,
+                                                   NSData *pcm,
+                                                   NSString *appName,
+                                                   NSString *bundleID,
+                                                   TranscriptDeliveryOutcome outcome) {
+    __block TranscriptHistoryEntry *created = nil;
+    [store addEntryWithRawText:rawText
+                 correctedText:correctedText
+               floatPCM16kMono:pcm
+                 targetAppName:appName
+              targetAppBundleID:bundleID
+               deliveryOutcome:outcome
+                    completion:^(TranscriptHistoryEntry *entry) {
+        created = entry;
+    }];
+    NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:5.0];
+    while (!created && [deadline timeIntervalSinceNow] > 0.0) {
+        [[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode
+                                 beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.01]];
+    }
+    assert(created != nil);
+    return created;
+}
+
+static uint16_t ReadUInt16LE(const uint8_t *bytes) {
+    return (uint16_t)(bytes[0] | ((uint16_t)bytes[1] << 8));
+}
+
+static uint32_t ReadUInt32LE(const uint8_t *bytes) {
+    return (uint32_t)bytes[0] |
+           ((uint32_t)bytes[1] << 8) |
+           ((uint32_t)bytes[2] << 16) |
+           ((uint32_t)bytes[3] << 24);
+}
+
+static void TestTranscriptHistoryStore(void) {
+    NSFileManager *fm = [NSFileManager defaultManager];
+    NSURL *root = MakeHistoryTestRoot(@"main");
+    [fm removeItemAtURL:root error:nil];
+
+    TranscriptHistoryStore *store = [[TranscriptHistoryStore alloc] initWithRootDirectory:root];
+    assert(store.entries.count == 0);
+
+    NSData *pcm = MakeHistoryTestPCM(1600);
+    TranscriptHistoryEntry *first = AddHistoryTestEntry(store,
+                                                        @"hello uh world",
+                                                        @"Hello world.",
+                                                        pcm,
+                                                        @"Safari",
+                                                        @"com.apple.Safari",
+                                                        TranscriptDeliveryOutcomePasted);
+    assert([first.rawText isEqualToString:@"hello uh world"]);
+    assert([first.correctedText isEqualToString:@"Hello world."]);
+    assert([first.targetAppName isEqualToString:@"Safari"]);
+    assert([first.targetAppBundleID isEqualToString:@"com.apple.Safari"]);
+    assert(first.deliveryOutcome == TranscriptDeliveryOutcomePasted);
+    assert(first.audioFileName.length > 0);
+    assert(fabs(first.audioDurationSeconds - 0.1) < 0.001);
+    assert(store.entries.count == 1);
+    assert([store hasAudioForEntry:first]);
+
+    NSURL *audioURL = [store audioURLForEntry:first];
+    assert(audioURL != nil);
+    NSData *wav = [NSData dataWithContentsOfURL:audioURL];
+    assert(wav.length == 44 + 1600 * 2);
+    const uint8_t *wavBytes = (const uint8_t *)wav.bytes;
+    assert(memcmp(wavBytes, "RIFF", 4) == 0);
+    assert(memcmp(wavBytes + 8, "WAVE", 4) == 0);
+    assert(memcmp(wavBytes + 12, "fmt ", 4) == 0);
+    assert(ReadUInt16LE(wavBytes + 20) == 1);
+    assert(ReadUInt16LE(wavBytes + 22) == 1);
+    assert(ReadUInt32LE(wavBytes + 24) == 16000);
+    assert(ReadUInt16LE(wavBytes + 34) == 16);
+    assert(memcmp(wavBytes + 36, "data", 4) == 0);
+    assert(ReadUInt32LE(wavBytes + 40) == 3200);
+
+    TranscriptHistoryStore *reloaded = [[TranscriptHistoryStore alloc] initWithRootDirectory:root];
+    assert(reloaded.entries.count == 1);
+    TranscriptHistoryEntry *reloadedEntry = reloaded.entries.firstObject;
+    assert([reloadedEntry.entryID isEqualToString:first.entryID]);
+    assert([reloadedEntry.rawText isEqualToString:@"hello uh world"]);
+    assert([reloadedEntry.correctedText isEqualToString:@"Hello world."]);
+    assert([reloadedEntry.targetAppName isEqualToString:@"Safari"]);
+    assert([reloadedEntry.targetAppBundleID isEqualToString:@"com.apple.Safari"]);
+    assert(reloadedEntry.deliveryOutcome == TranscriptDeliveryOutcomePasted);
+    assert(fabs(reloadedEntry.audioDurationSeconds - 0.1) < 0.001);
+    assert([reloaded hasAudioForEntry:reloadedEntry]);
+
+    TranscriptHistoryEntry *copied = AddHistoryTestEntry(store,
+                                                         @"copied raw",
+                                                         @"Copied corrected",
+                                                         nil,
+                                                         @"Mail",
+                                                         @"com.apple.mail",
+                                                         TranscriptDeliveryOutcomeCopiedToClipboard);
+    assert(copied.audioFileName == nil);
+    assert(copied.audioDurationSeconds == 0.0);
+    assert(copied.deliveryOutcome == TranscriptDeliveryOutcomeCopiedToClipboard);
+    assert(![store hasAudioForEntry:copied]);
+    TranscriptHistoryStore *reloadedCopied = [[TranscriptHistoryStore alloc] initWithRootDirectory:root];
+    assert(reloadedCopied.entries.count == 2);
+    TranscriptHistoryEntry *newest = reloadedCopied.entries.firstObject;
+    assert([newest.entryID isEqualToString:copied.entryID]);
+    assert(newest.deliveryOutcome == TranscriptDeliveryOutcomeCopiedToClipboard);
+    assert([reloadedCopied.entries.lastObject.correctedText isEqualToString:@"Hello world."]);
+
+    NSURL *capRoot = MakeHistoryTestRoot(@"cap");
+    [fm removeItemAtURL:capRoot error:nil];
+    TranscriptHistoryStore *capStore = [[TranscriptHistoryStore alloc] initWithRootDirectory:capRoot];
+    NSString *firstID = nil;
+    NSString *firstAudioPath = nil;
+    for (NSUInteger i = 0; i < 21; i++) {
+        NSString *raw = [NSString stringWithFormat:@"raw %lu", (unsigned long)i];
+        NSString *corrected = [NSString stringWithFormat:@"Corrected %lu", (unsigned long)i];
+        TranscriptHistoryEntry *entry = AddHistoryTestEntry(capStore, raw, corrected, MakeHistoryTestPCM(160),
+                                                            @"Notes", @"com.apple.TextEdit",
+                                                            TranscriptDeliveryOutcomePasted);
+        if (i == 0) {
+            firstID = entry.entryID;
+            firstAudioPath = [capStore audioURLForEntry:entry].path;
+        }
+    }
+    assert(capStore.entries.count == 20);
+    assert([capStore.entries.firstObject.correctedText isEqualToString:@"Corrected 20"]);
+    assert([capStore.entries.lastObject.correctedText isEqualToString:@"Corrected 1"]);
+    for (TranscriptHistoryEntry *entry in capStore.entries) {
+        assert(![entry.entryID isEqualToString:firstID]);
+    }
+    assert(![fm fileExistsAtPath:firstAudioPath]);
+
+    TranscriptHistoryEntry *toRemove = capStore.entries[5];
+    NSString *removePath = [capStore audioURLForEntry:toRemove].path;
+    [capStore removeEntryWithID:toRemove.entryID];
+    assert(capStore.entries.count == 19);
+    assert(![fm fileExistsAtPath:removePath]);
+
+    [capStore clearAllEntries];
+    assert(capStore.entries.count == 0);
+    NSURL *capAudioDir = [capRoot URLByAppendingPathComponent:@"audio" isDirectory:YES];
+    NSArray<NSString *> *remainingAudio = [fm contentsOfDirectoryAtPath:capAudioDir.path error:nil] ?: @[];
+    for (NSString *name in remainingAudio) {
+        assert(![name.pathExtension.lowercaseString isEqualToString:@"wav"]);
+    }
+    assert([[[TranscriptHistoryStore alloc] initWithRootDirectory:capRoot] entries].count == 0);
+
+    NSURL *missingRoot = MakeHistoryTestRoot(@"missing");
+    [fm removeItemAtURL:missingRoot error:nil];
+    TranscriptHistoryStore *missingStore = [[TranscriptHistoryStore alloc] initWithRootDirectory:missingRoot];
+    TranscriptHistoryEntry *missingEntry = AddHistoryTestEntry(missingStore, @"raw", @"corrected", MakeHistoryTestPCM(160),
+                                                               @"Safari", @"com.apple.Safari",
+                                                               TranscriptDeliveryOutcomePasted);
+    NSURL *missingAudioURL = [missingStore audioURLForEntry:missingEntry];
+    assert(missingAudioURL != nil);
+    [fm removeItemAtURL:missingAudioURL error:nil];
+    assert(![missingStore hasAudioForEntry:missingEntry]);
+    assert([missingStore audioURLForEntry:missingEntry] != nil);
+    TranscriptHistoryStore *missingReload = [[TranscriptHistoryStore alloc] initWithRootDirectory:missingRoot];
+    assert(missingReload.entries.count == 1);
+    assert(![missingReload hasAudioForEntry:missingReload.entries.firstObject]);
+
+    NSURL *corruptRoot = MakeHistoryTestRoot(@"corrupt");
+    [fm removeItemAtURL:corruptRoot error:nil];
+    [fm createDirectoryAtURL:corruptRoot withIntermediateDirectories:YES attributes:nil error:nil];
+    [[@"not json" dataUsingEncoding:NSUTF8StringEncoding] writeToURL:[corruptRoot URLByAppendingPathComponent:@"history.json"]
+                                                       atomically:YES];
+    assert([[[TranscriptHistoryStore alloc] initWithRootDirectory:corruptRoot] entries].count == 0);
+
+    NSURL *traversalRoot = MakeHistoryTestRoot(@"traversal");
+    [fm removeItemAtURL:traversalRoot error:nil];
+    [fm createDirectoryAtURL:traversalRoot withIntermediateDirectories:YES attributes:nil error:nil];
+    [@"escape" writeToURL:[traversalRoot URLByAppendingPathComponent:@"escape.wav"]
+               atomically:YES
+                 encoding:NSUTF8StringEncoding
+                    error:nil];
+    NSDictionary *malicious = @{
+        @"version": @1,
+        @"entries": @[@{
+            @"entryID": @"traversal-id",
+            @"createdAt": @1700000000.0,
+            @"rawText": @"raw",
+            @"correctedText": @"corrected",
+            @"audioFileName": @"../escape.wav",
+            @"audioDurationSeconds": @1.0,
+            @"deliveryOutcome": @"pasted"
+        }]
+    };
+    NSData *maliciousJSON = [NSJSONSerialization dataWithJSONObject:malicious options:0 error:nil];
+    [maliciousJSON writeToURL:[traversalRoot URLByAppendingPathComponent:@"history.json"] atomically:YES];
+    TranscriptHistoryStore *traversalStore = [[TranscriptHistoryStore alloc] initWithRootDirectory:traversalRoot];
+    assert(traversalStore.entries.count == 1);
+    TranscriptHistoryEntry *traversalEntry = traversalStore.entries.firstObject;
+    assert(traversalEntry.audioFileName == nil);
+    assert(traversalEntry.audioDurationSeconds == 0.0);
+    assert(![traversalStore hasAudioForEntry:traversalEntry]);
+    assert([traversalStore audioURLForEntry:traversalEntry] == nil);
+
+    [fm removeItemAtURL:root error:nil];
+    [fm removeItemAtURL:capRoot error:nil];
+    [fm removeItemAtURL:missingRoot error:nil];
+    [fm removeItemAtURL:corruptRoot error:nil];
+    [fm removeItemAtURL:traversalRoot error:nil];
+
+    printf("[PASS] TranscriptHistoryStore tests\n");
+}
+
 static void TestSelfCorrectionDetectorAndSettings(void) {
     NSUserDefaults *suite = [[NSUserDefaults alloc] initWithSuiteName:@"com.speaky.selfcorr.tests"];
     [suite removePersistentDomainForName:@"com.speaky.selfcorr.tests"];
@@ -521,6 +974,8 @@ int main(int argc, const char *argv[]) {
         TestGrammarCleanupAndSettings();
         TestFillerWordRemoverAndSettings();
         TestTextFormatterAndNameCorrection();
+        TestSmartFormattingAndSettings();
+        TestTranscriptHistoryStore();
         TestSelfCorrectionDetectorAndSettings();
         printf("All tests passed.\n");
     }

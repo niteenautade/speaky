@@ -6,8 +6,10 @@ extern "C" {
 #endif
 
 typedef struct SpeakyT5Model SpeakyT5Model;
+typedef struct SpeakyMoonshineModel SpeakyMoonshineModel;
 
 #include <stdbool.h>
+#include <stddef.h>
 
 // Cleans English grammar/spelling using offline Harper rules.
 // Caller must free returned string with speaky_cleanup_free_str().
@@ -31,6 +33,10 @@ char *speaky_t5_cleanup(const SpeakyT5Model *model, const char *text);
 
 void speaky_t5_free(SpeakyT5Model *model);
 void speaky_cleanup_free_str(char *s);
+
+SpeakyMoonshineModel *speaky_moonshine_load(const char *model_dir);
+char *speaky_moonshine_transcribe(const SpeakyMoonshineModel *model, const float *samples, size_t n_samples);
+void speaky_moonshine_free(SpeakyMoonshineModel *model);
 
 #ifdef __cplusplus
 }

@@ -15,6 +15,7 @@ static NSString *const kGrammarCleanupModeKey = @"grammarCleanupMode";
 static NSString *const kRemoveFillerWordsKey = @"removeFillerWords";
 static NSString *const kAutoPunctuateEnabledKey = @"autoPunctuateEnabled";
 static NSString *const kAutoCapitalizeEnabledKey = @"autoCapitalizeEnabled";
+static NSString *const kSmartFormattingEnabledKey = @"smartFormattingEnabled";
 static NSString *const kNameCorrectionEnabledKey = @"nameCorrectionEnabled";
 static NSString *const kSelfCorrectionEnabledKey = @"selfCorrectionEnabled";
 static NSString *const kDictionaryEntriesKey = @"dictionaryEntries";
@@ -155,7 +156,7 @@ static NSString *const kDictionaryEntriesKey = @"dictionaryEntries";
         return GrammarCleanupModeNone;
     }
     NSInteger v = [_defaults integerForKey:kGrammarCleanupModeKey];
-    if (v < GrammarCleanupModeNone || v > GrammarCleanupModeT5Tiny) {
+    if (v < GrammarCleanupModeNone || v > GrammarCleanupModeCoeditSmall) {
         return GrammarCleanupModeNone;
     }
     return (GrammarCleanupMode)v;
@@ -196,6 +197,17 @@ static NSString *const kDictionaryEntriesKey = @"dictionaryEntries";
 
 - (void)setAutoCapitalizeEnabled:(BOOL)autoCapitalizeEnabled {
     [_defaults setBool:autoCapitalizeEnabled forKey:kAutoCapitalizeEnabledKey];
+}
+
+- (BOOL)smartFormattingEnabled {
+    if ([_defaults objectForKey:kSmartFormattingEnabledKey] == nil) {
+        return YES;
+    }
+    return [_defaults boolForKey:kSmartFormattingEnabledKey];
+}
+
+- (void)setSmartFormattingEnabled:(BOOL)smartFormattingEnabled {
+    [_defaults setBool:smartFormattingEnabled forKey:kSmartFormattingEnabledKey];
 }
 
 - (BOOL)nameCorrectionEnabled {
@@ -308,9 +320,23 @@ static NSString *const kDictionaryEntriesKey = @"dictionaryEntries";
 
 + (NSString *)displayNameForGrammarCleanupMode:(GrammarCleanupMode)mode {
     switch (mode) {
-        case GrammarCleanupModeNone: return @"None (Off)";
-        case GrammarCleanupModeHarper: return @"Harper (Offline Rules, Instant)";
-        case GrammarCleanupModeT5Tiny: return @"T5-Efficient-Tiny Grammar (~35 MB AI)";
+        case GrammarCleanupModeNone: return @"None (Off — Instant, Raw ASR)";
+        case GrammarCleanupModeHarper: return @"Harper (Built-in • ~1 ms • Good Accuracy)";
+        case GrammarCleanupModeT5Tiny: return @"T5-Efficient-Tiny (~35 MB • ~0.2s • Good Accuracy)";
+        case GrammarCleanupModeCoeditSmall: return @"CoEdIT-Small (~93 MB • ~0.8s • High Accuracy)";
+    }
+}
+
++ (NSString *)summaryForGrammarCleanupMode:(GrammarCleanupMode)mode {
+    switch (mode) {
+        case GrammarCleanupModeNone:
+            return @"Instant (0 ms) • Keeps raw speech output + rules/dictionary";
+        case GrammarCleanupModeHarper:
+            return @"Built-in offline rules • Speed: ~1 ms • Accuracy: Good (spelling, articles, agreement)";
+        case GrammarCleanupModeT5Tiny:
+            return @"~34.9 MB AI model • Speed: ~0.2s • Accuracy: Good (tense & grammar fixes)";
+        case GrammarCleanupModeCoeditSmall:
+            return @"~92.6 MB AI model • Speed: ~0.8s • Accuracy: High (faithful CoEdIT edits)";
     }
 }
 

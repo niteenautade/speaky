@@ -1,9 +1,12 @@
 mod harper;
+mod moonshine;
+mod onnx;
 mod t5;
 
 use std::ffi::{CStr, CString};
 use std::os::raw::c_char;
 
+pub use moonshine::SpeakyMoonshineModel;
 pub use t5::SpeakyT5Model;
 
 fn to_c_string(s: String) -> *mut c_char {
@@ -90,6 +93,41 @@ pub extern "C" fn speaky_cleanup_free_str(s: *mut c_char) {
     if !s.is_null() {
         unsafe {
             drop(CString::from_raw(s));
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn speaky_moonshine_load(model_dir: *const c_char) -> *mut SpeakyMoonshineModel {
+    if model_dir.is_null() {
+        return std::ptr::null_mut();
+    }
+    let dir = unsafe { CStr::from_ptr(model_dir) }.to_string_lossy();
+    match moonshine::SpeakyMoonshineModel::load(&dir) {
+        Ok(model) => Box::into_raw(Box::new(model)),
+        Err(_) => std::ptr::null_mut(),
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn speaky_moonshine_transcribe(
+    model: *const SpeakyMoonshineModel,
+    samples: *const f32,
+    n_samples: usize,
+) -> *mut c_char {
+    if model.is_null() || samples.is_null() || n_samples == 0 {
+        return to_c_string(String::new());
+    }
+    let slice = unsafe { std::slice::from_raw_parts(samples, n_samples) };
+    let m = unsafe { &*model };
+    to_c_string(m.transcribe(slice))
+}
+
+#[no_mangle]
+pub extern "C" fn speaky_moonshine_free(model: *mut SpeakyMoonshineModel) {
+    if !model.is_null() {
+        unsafe {
+            drop(Box::from_raw(model));
         }
     }
 }

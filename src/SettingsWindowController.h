@@ -2,6 +2,8 @@
 #import "AppSettings.h"
 #import "ModelStore.h"
 
+@class TranscriptHistoryStore;
+
 NS_ASSUME_NONNULL_BEGIN
 
 @interface SettingsWindowController : NSWindowController
@@ -15,9 +17,14 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy, nullable) void (^onBenchmarkActiveModel)(void);
 @property (nonatomic, copy, nullable) void (^onDownloadT5Grammar)(void);
 @property (nonatomic, copy, nullable) void (^onDeleteT5Grammar)(void);
+@property (nonatomic, copy, nullable) void (^onDownloadGrammarModel)(GrammarCleanupMode mode);
+@property (nonatomic, copy, nullable) void (^onDeleteGrammarModel)(GrammarCleanupMode mode);
 
-- (instancetype)initWithSettings:(AppSettings *)settings modelStore:(ModelStore *)modelStore;
+- (instancetype)initWithSettings:(AppSettings *)settings
+                      modelStore:(ModelStore *)modelStore
+                    historyStore:(TranscriptHistoryStore *)historyStore;
 - (void)showAndFocus;
+- (void)reloadHistory;
 - (void)refreshStateWithActiveModelID:(nullable NSString *)activeModelID
                          modelsLoaded:(BOOL)modelsLoaded
                         micPermission:(BOOL)micGranted
