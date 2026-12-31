@@ -57,6 +57,54 @@ shasum -a 256 -c Speaky-1.6.0.dmg.sha256
 - **Offline Multilingual Models**: Moonshine (Tiny + Base) for fast English dictation, plus Japanese, Mandarin, Arabic, Korean, French, Vietnamese, Ukrainian, and Shruti Hindi for Hindi/English/Hinglish, all downloaded on demand.
 - **Configurable Settings**: Menu bar **Settings… (`⌘,`)** for Trigger Key, Microphone, Mic Sensitivity, Text Insertion (`CGEvent` Direct Typing or `⌘V` Clipboard Paste), Decoding Speed, Launch at Login, HUD visibility, and feedback sounds.
 
+## Supported ASR models
+
+24 open-source models, all running on-device. Sizes are download sizes; speed is realtime factor (audio seconds per decode second), measured on this Mac. Pick one in **Settings → Models**.
+
+**TinyASR** — Zipformer, INT4, ~32 MB, ~45× realtime
+
+| Model | Languages | Size | Accuracy | Speed |
+| --- | --- | ---: | ---: | ---: |
+| TinyASR English+ | EN, ES, IT, PT | 32.2 MB | ~92% | 45× |
+| TinyASR EN / RU / UK | EN, RU, UK | 33.4 MB | ~92–95% | 45× |
+| TinyASR French / German | FR, DE | 32.3 MB | ~91–92% | 45× |
+| TinyASR Hindi / Marathi / Urdu | HI, MR, UR | 31.9 MB | ~82–90% | 45× |
+
+**Whisper** — whisper.cpp GGML, English
+
+| Model | Quantization | Size | Accuracy | Speed |
+| --- | --- | ---: | ---: | ---: |
+| Whisper Tiny.en | Q5_1 | 32.2 MB | ~94% | 16× |
+| Whisper Tiny.en | F16 | 77.7 MB | ~94.6% | 14× |
+| Whisper Base.en | Q5_1 | 59.7 MB | ~95.5% | 9× |
+| Whisper Base.en | F16 | 148.0 MB | ~95.9% | 7× |
+| Whisper Small.en | Q5_1 | 190.1 MB | ~96.5% | 3× |
+| Whisper Small.en | F16 | 487.6 MB | ~96.8% | 2× |
+
+**Moonshine** — ONNX INT8, 8 languages
+
+| Model | Language | Size | Accuracy | Speed |
+| --- | --- | ---: | ---: | ---: |
+| Moonshine Tiny (Q8) | English | 31.5 MB | ~94% | 3.3× |
+| Moonshine Tiny Japanese | Japanese | 31.8 MB | ~90% | 2.8× |
+| Moonshine Tiny Mandarin | Mandarin | 31.8 MB | ~94% | 3.0× |
+| Moonshine Tiny Arabic | Arabic | 31.8 MB | ~54% | 2.7× |
+| Moonshine Tiny Korean | Korean | 31.8 MB | ~77% | 2.4× |
+| Moonshine Tiny French | French | 31.8 MB | ~76% | 3.2× |
+| Moonshine Tiny Vietnamese | Vietnamese | 41.5 MB | ~90% | 2.6× |
+| Moonshine Tiny Ukrainian | Ukrainian | 41.5 MB | ~90% | 3.2× |
+| Moonshine Base English | English | 66.2 MB | ~92% | 1.5× |
+| Moonshine Base Japanese | Japanese | 66.7 MB | ~85% | 1.4× |
+| Moonshine Base Mandarin | Mandarin | 66.7 MB | ~94% | 1.5× |
+| Moonshine Base Korean | Korean | 66.7 MB | ~83% | 1.2× |
+| Moonshine Base Ukrainian | Ukrainian | 80.5 MB | ~86% | 1.5× |
+
+**Shruti** — ONNX, Hindi / English / Hinglish
+
+| Model | Languages | Size | Accuracy | Speed |
+| --- | --- | ---: | ---: | ---: |
+| Shruti Hindi | Hindi, English, Hinglish | 32.1 MB | Good (Hindi) | 4× |
+
 ## Screenshots
 
 | General | Models |
