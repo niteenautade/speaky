@@ -202,13 +202,20 @@ didFinishDownloadingToURL:(NSURL *)location {
 
 - (NSArray<ModelArtifactSpec *> *)artifactSpecsForModel:(ASRModelDescriptor *)model {
     if (model.engineKind == ASREngineKindMoonshine) {
+        // Moonshine sizes differ per checkpoint (English Tiny is 31.5 MB,
+        // English Base 66 MB, the non-English Tiny models 31-41 MB). The
+        // descriptor carries the true total; split it in the same proportions
+        // as the English Tiny reference so progress and the reported size match.
+        // The remote files are probed for exact lengths on first download.
         NSString *base = model.remoteURLString;
         NSArray<NSString *> *names = @[@"encoder_model_quantized.onnx", @"decoder_model_quantized.onnx", @"tokenizer.json"];
-        NSArray<NSNumber *> *sizes = @[@7937661, @19808496, @3761754];
+        double const refTotal = 7937661.0 + 19808496.0 + 3761754.0;
+        double const refShare[3] = {7937661.0, 19808496.0, 3761754.0};
         NSMutableArray<ModelArtifactSpec *> *specs = [NSMutableArray array];
         for (NSUInteger i = 0; i < names.count; i++) {
             NSString *remote = [base stringByAppendingFormat:@"/%@%@", (i < 2 ? @"onnx/" : @""), names[i]];
-            [specs addObject:[self specWithURL:remote filename:names[i] bytes:sizes[i].longLongValue]];
+            int64_t bytes = (int64_t)((double)model.sizeBytes * (refShare[i] / refTotal));
+            [specs addObject:[self specWithURL:remote filename:names[i] bytes:bytes]];
         }
         return specs;
     }

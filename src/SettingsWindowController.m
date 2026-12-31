@@ -93,6 +93,10 @@
 
     // Models tab
     NSSearchField *_modelSearchField;
+    SettingsPopupButton *_modelLanguagePopup;
+    NSString *_modelLanguageFilter;
+    NSString *_modelSortKey;      // @"size" | @"accuracy" | @"speed" | nil
+    BOOL _modelSortAscending;
     NSTableView *_modelsTable;
     NSTextField *_modelsFooterLabel;
     NSButton *_benchmarkButton;
@@ -155,6 +159,9 @@
         _historyStore = historyStore;
         _allModels = [ModelCatalog allModels];
         _filteredModels = _allModels;
+        _modelLanguageFilter = @"en";
+        _modelSortKey = nil;
+        _modelSortAscending = YES;
         _dictEntries = settings.dictionaryEntries;
         _activeModelID = settings.selectedModelID;
         _selectedSidebarRow = -1;
@@ -174,7 +181,7 @@
     [self populateMicrophones];
     [self syncFromSettings];
     _dictEntries = _settings.dictionaryEntries;
-    [_modelsTable reloadData];
+    [self applyModelFilter];
     [_dictTable reloadData];
     [self reloadHistory];
     if (!self.window.isVisible) {
@@ -716,12 +723,33 @@
                                          subtitle:@"Download open-source ASR models and switch anytime. Speed updates with measured realtime (RT) as you dictate or test."];
     [self addFullWidthView:pageHeader toStack:root];
 
+    NSStackView *filterRow = [[NSStackView alloc] init];
+    filterRow.orientation = NSUserInterfaceLayoutOrientationHorizontal;
+    filterRow.alignment = NSLayoutAttributeCenterY;
+    filterRow.spacing = 10.0;
+    filterRow.translatesAutoresizingMaskIntoConstraints = NO;
+
+    _modelLanguagePopup = [[SettingsPopupButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
+    _modelLanguagePopup.target = self;
+    _modelLanguagePopup.action = @selector(modelLanguageChanged:);
+    for (NSString *code in [ModelCatalog availableLanguageCodes]) {
+        [_modelLanguagePopup addItemWithTitle:[ModelCatalog displayNameForLanguageFilter:code]];
+        _modelLanguagePopup.lastItem.representedObject = code;
+    }
+    [_modelLanguagePopup selectItemAtIndex:
+        MAX(0, (NSInteger)[[ModelCatalog availableLanguageCodes] indexOfObject:_modelLanguageFilter])];
+    [filterRow addArrangedSubview:_modelLanguagePopup];
+    [_modelLanguagePopup.widthAnchor constraintEqualToConstant:150.0].active = YES;
+    [_modelLanguagePopup.heightAnchor constraintEqualToConstant:38.0].active = YES;
+    [_modelLanguagePopup setContentHuggingPriority:NSLayoutPriorityRequired forOrientation:NSLayoutConstraintOrientationHorizontal];
+
     SettingsInputContainerView *searchContainer = [[SettingsInputContainerView alloc] initWithFrame:NSZeroRect];
     searchContainer.cornerRadius = 10.0;
     searchContainer.translatesAutoresizingMaskIntoConstraints = NO;
-    [root addArrangedSubview:searchContainer];
-    [searchContainer.widthAnchor constraintEqualToAnchor:root.widthAnchor].active = YES;
+    [filterRow addArrangedSubview:searchContainer];
     [searchContainer.heightAnchor constraintEqualToConstant:38.0].active = YES;
+    [root addArrangedSubview:filterRow];
+    [filterRow.widthAnchor constraintEqualToAnchor:root.widthAnchor].active = YES;
 
     NSImage *searchSymbol = [NSImage imageWithSystemSymbolName:@"magnifyingglass" accessibilityDescription:@"Search models"];
     NSImageSymbolConfiguration *searchConfig = [NSImageSymbolConfiguration configurationWithPointSize:13.0 weight:NSFontWeightMedium];
@@ -786,6 +814,14 @@
         column.headerCell = [[SettingsHeaderCell alloc] initTextCell:modelHeaders[i]];
         column.width = modelWidths[i];
         column.minWidth = modelMinWidths[i];
+        BOOL sortable = [@[@"model", @"size", @"accuracy", @"speed"] containsObject:modelIdentifiers[i]];
+        if (sortable) {
+            // The column keeps its own sort descriptor so AppKit draws the
+            // header arrow; the actual row order is applied by our comparator.
+            NSSortDescriptor *sd = [NSSortDescriptor sortDescriptorWithKey:modelIdentifiers[i]
+                                                                ascending:YES];
+            column.sortDescriptorPrototype = sd;
+        }
         [_modelsTable addTableColumn:column];
     }
 
@@ -1292,13 +1328,20 @@
     [self applyModelFilter];
 }
 
+- (void)modelLanguageChanged:(id)sender {
+    NSString *code = _modelLanguagePopup.selectedItem.representedObject;
+    _modelLanguageFilter = code.length > 0 ? code : @"all";
+    [self applyModelFilter];
+}
+
 - (void)applyModelFilter {
+    NSArray<ASRModelDescriptor *> *languageScoped = [ModelCatalog modelsInLanguageFilter:_modelLanguageFilter ?: @"all"];
     NSString *query = [_modelSearchField.stringValue stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
     if (query.length == 0) {
-        _filteredModels = _allModels;
+        _filteredModels = languageScoped;
     } else {
         NSMutableArray<ASRModelDescriptor *> *matches = [NSMutableArray array];
-        for (ASRModelDescriptor *m in _allModels) {
+        for (ASRModelDescriptor *m in languageScoped) {
             if ([m.displayName localizedCaseInsensitiveContainsString:query] ||
                 [m.engineLabel localizedCaseInsensitiveContainsString:query] ||
                 [m.languageSummary localizedCaseInsensitiveContainsString:query] ||
@@ -1312,10 +1355,79 @@
         }
         _filteredModels = matches;
     }
+    _filteredModels = [self modelsSortedByCurrentSort:_filteredModels];
+    [self updateSortIndicators];
     [_modelsTable reloadData];
 }
 
+#pragma mark - Model sorting
+
+- (NSArray<ASRModelDescriptor *> *)modelsSortedByCurrentSort:(NSArray<ASRModelDescriptor *> *)models {
+    if (_modelSortKey.length == 0) return models;
+    NSString *key = _modelSortKey;
+    BOOL ascending = _modelSortAscending;
+    NSArray<ASRModelDescriptor *> *sorted = [models sortedArrayUsingComparator:^NSComparisonResult(ASRModelDescriptor *a, ASRModelDescriptor *b) {
+        NSComparisonResult r = NSOrderedSame;
+        if ([key isEqualToString:@"model"]) {
+            r = [a.displayName localizedCaseInsensitiveCompare:b.displayName];
+        } else if ([key isEqualToString:@"size"]) {
+            if (a.sizeBytes < b.sizeBytes) r = NSOrderedAscending;
+            else if (a.sizeBytes > b.sizeBytes) r = NSOrderedDescending;
+        } else if ([key isEqualToString:@"accuracy"]) {
+            double av = [ModelCatalog numericAccuracyForModel:a];
+            double bv = [ModelCatalog numericAccuracyForModel:b];
+            if (av < bv) r = NSOrderedAscending;
+            else if (av > bv) r = NSOrderedDescending;
+        } else if ([key isEqualToString:@"speed"]) {
+            double av = [self effectiveSpeedForModel:a];
+            double bv = [self effectiveSpeedForModel:b];
+            if (av < bv) r = NSOrderedAscending;
+            else if (av > bv) r = NSOrderedDescending;
+        }
+        if (r == NSOrderedSame) {
+            // Model is already sorted by name; other columns break ties on the
+            // display name, then the id so the order is always total.
+            r = [a.displayName localizedCaseInsensitiveCompare:b.displayName];
+            if (r == NSOrderedSame) r = [a.modelID localizedCaseInsensitiveCompare:b.modelID];
+        }
+        return ascending ? r : (NSComparisonResult)(-r);
+    }];
+    return sorted;
+}
+
+- (double)effectiveSpeedForModel:(ASRModelDescriptor *)model {
+    double measured = [_settings measuredRealtimeFactorForModelID:model.modelID];
+    return measured > 0.0 ? measured : model.estimatedRealtimeFactor;
+}
+
+- (void)updateSortIndicators {
+    for (NSTableColumn *column in _modelsTable.tableColumns) {
+        if ([column.headerCell isKindOfClass:[SettingsHeaderCell class]]) {
+            SettingsHeaderCell *cell = (SettingsHeaderCell *)column.headerCell;
+            if ([column.identifier isEqualToString:_modelSortKey]) {
+                cell.sortArrowDirection = _modelSortAscending ? 1 : -1;
+            } else {
+                cell.sortArrowDirection = 0;
+            }
+        }
+    }
+    [_modelsTable.headerView setNeedsDisplay:YES];
+}
+
 #pragma mark - NSTableViewDataSource / NSTableViewDelegate
+
+- (void)tableView:(NSTableView *)tableView sortDescriptorsDidChange:(NSArray<NSSortDescriptor *> *)oldDescriptors {
+    if (tableView != _modelsTable) return;
+    NSSortDescriptor *sd = tableView.sortDescriptors.firstObject;
+    if (!sd) {
+        _modelSortKey = nil;
+        _modelSortAscending = YES;
+    } else {
+        _modelSortKey = sd.key;
+        _modelSortAscending = sd.ascending;
+    }
+    [self applyModelFilter];
+}
 
 - (NSInteger)numberOfRowsInTableView:(NSTableView *)tableView {
     if (tableView == _sidebarTable) {

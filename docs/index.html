@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Speaky — Offline Push-to-Talk Dictation for macOS</title>
+<meta name="description" content="Hold Option, speak, release. Speaky transcribes entirely on your Mac with open-source ASR models — no cloud, no accounts, no audio leaving your machine.">
+<meta property="og:title" content="Speaky — Offline Push-to-Talk Dictation for macOS">
+<meta property="og:description" content="Hold Option, speak, release. 100% offline dictation powered by open-source models.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="assets/social-preview.png">
+<link rel="icon" href="assets/icon.png" type="image/png">
+<style>
+  :root {
+    --bg: #0a0b0f;
+    --bg-elev: #11131a;
+    --card: #151821;
+    --card-hi: #1a1e29;
+    --border: rgba(255,255,255,0.08);
+    --border-hi: rgba(255,255,255,0.14);
+    --text: #f2f4f8;
+    --muted: #9aa3b2;
+    --faint: #6b7280;
+    --accent: #6e8bfe;
+    --accent-2: #8b6efe;
+    --accent-soft: rgba(110,139,254,0.12);
+    --green: #4ade80;
+    --amber: #fbbf24;
+    --radius: 16px;
+    --maxw: 1080px;
+    --font: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Inter, system-ui, sans-serif;
+    --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; -webkit-font-smoothing: antialiased; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text); font-family: var(--font);
+    line-height: 1.6; overflow-x: hidden;
+  }
+  a { color: inherit; text-decoration: none; }
+  h1, h2, h3 { line-height: 1.1; letter-spacing: -0.02em; margin: 0; }
+  p { margin: 0; }
+
+  /* ambient background */
+  .glow { position: fixed; inset: 0; z-index: -1; pointer-events: none; overflow: hidden; }
+  .glow::before {
+    content: ""; position: absolute; top: -20%; left: 50%; transform: translateX(-50%);
+    width: 900px; height: 700px; border-radius: 50%;
+    background: radial-gradient(circle at center, rgba(110,139,254,0.16), transparent 62%);
+    filter: blur(20px);
+  }
+  .glow::after {
+    content: ""; position: absolute; bottom: -30%; right: -10%;
+    width: 700px; height: 700px; border-radius: 50%;
+    background: radial-gradient(circle at center, rgba(139,110,254,0.10), transparent 60%);
+  }
+  .wrap { max-width: var(--maxw); margin: 0 auto; padding: 0 28px; }
+
+  /* nav */
+  nav {
+    position: sticky; top: 0; z-index: 50;
+    backdrop-filter: saturate(180%) blur(18px);
+    background: rgba(10,11,15,0.72); border-bottom: 1px solid var(--border);
+  }
+  .nav-inner { max-width: var(--maxw); margin: 0 auto; padding: 14px 28px; display: flex; align-items: center; gap: 14px; }
+  .nav-logo { display: flex; align-items: center; gap: 10px; font-weight: 650; letter-spacing: -0.01em; }
+  .nav-logo img { width: 26px; height: 26px; border-radius: 7px; }
+  .nav-links { margin-left: auto; display: flex; gap: 26px; }
+  .nav-links a { color: var(--muted); font-size: 14px; font-weight: 500; transition: color .18s; }
+  .nav-links a:hover { color: var(--text); }
+  @media (max-width: 720px) { .nav-links a:not(.nav-cta) { display: none; } }
+
+  .btn {
+    display: inline-flex; align-items: center; gap: 9px; font-weight: 600; font-size: 15px;
+    padding: 13px 22px; border-radius: 12px; transition: transform .15s ease, box-shadow .2s ease, background .2s;
+    white-space: nowrap;
+  }
+  .btn-primary {
+    background: linear-gradient(135deg, var(--accent), var(--accent-2)); color: #fff;
+    box-shadow: 0 8px 30px rgba(110,139,254,0.35), inset 0 1px 0 rgba(255,255,255,0.25);
+  }
+  .btn-primary:hover { transform: translateY(-1px); box-shadow: 0 12px 36px rgba(110,139,254,0.45), inset 0 1px 0 rgba(255,255,255,0.3); }
+  .btn-ghost { background: rgba(255,255,255,0.05); border: 1px solid var(--border-hi); color: var(--text); }
+  .btn-ghost:hover { background: rgba(255,255,255,0.09); }
+  .nav-cta { padding: 9px 16px; font-size: 13.5px; border-radius: 10px; }
+
+  /* hero */
+  .hero { padding: 90px 0 40px; text-align: center; position: relative; }
+  .badge {
+    display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 550;
+    color: var(--accent); background: var(--accent-soft); border: 1px solid rgba(110,139,254,0.25);
+    padding: 6px 14px; border-radius: 999px; margin-bottom: 26px;
+  }
+  .badge .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); box-shadow: 0 0 10px var(--green); }
+  .hero h1 {
+    font-size: clamp(42px, 7vw, 76px); font-weight: 700; letter-spacing: -0.035em; max-width: 900px; margin: 0 auto;
+    background: linear-gradient(180deg, #fff 30%, #a9b4d0 100%); -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  .hero p.sub { font-size: clamp(17px, 2.2vw, 21px); color: var(--muted); max-width: 620px; margin: 24px auto 0; }
+  .hero-actions { display: flex; gap: 14px; justify-content: center; margin-top: 38px; flex-wrap: wrap; }
+  .hero-meta { margin-top: 22px; color: var(--faint); font-size: 13.5px; display: flex; gap: 20px; justify-content: center; flex-wrap: wrap; }
+  .hero-meta span { display: inline-flex; align-items: center; gap: 6px; }
+  .hero-ico { width: 17px; height: 17px; opacity: .75; }
+
+  /* hero shot */
+  .hero-shot { margin: 64px auto 0; max-width: 960px; padding: 0 28px; position: relative; }
+  .shot-frame {
+    border-radius: 18px; border: 1px solid var(--border-hi); overflow: hidden;
+    background: var(--bg-elev);
+    box-shadow: 0 40px 100px -20px rgba(0,0,0,0.8), 0 0 0 1px rgba(255,255,255,0.03), 0 0 90px -20px rgba(110,139,254,0.30);
+  }
+  .shot-frame img { display: block; width: 100%; height: auto; }
+  .shot-bar { display: flex; gap: 8px; padding: 12px 16px; background: #0d0e13; border-bottom: 1px solid var(--border); }
+  .shot-bar i { width: 11px; height: 11px; border-radius: 50%; background: #33384a; display: block; }
+  .shot-bar i:nth-child(1) { background: #ff5f57; } .shot-bar i:nth-child(2) { background: #febc2e; } .shot-bar i:nth-child(3) { background: #28c840; }
+
+  /* hud strip */
+  .hud-strip { display: flex; align-items: center; justify-content: center; gap: 18px; flex-wrap: wrap; margin-top: 44px; }
+  .hud-pill { border-radius: 999px; box-shadow: 0 14px 40px rgba(0,0,0,0.55); border: 1px solid rgba(255,255,255,0.10); height: 44px; }
+
+  /* sections */
+  section { padding: 110px 0; }
+  .sec-head { text-align: center; max-width: 640px; margin: 0 auto 56px; }
+  .sec-eyebrow { font-size: 13px; font-weight: 650; letter-spacing: 0.12em; text-transform: uppercase; color: var(--accent); margin-bottom: 14px; }
+  .sec-head h2 { font-size: clamp(30px, 4.2vw, 44px); font-weight: 680; }
+  .sec-head p { color: var(--muted); font-size: 17px; margin-top: 14px; }
+
+  /* feature grid */
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+  @media (max-width: 900px) { .grid { grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width: 580px) { .grid { grid-template-columns: 1fr; } }
+  .card {
+    background: linear-gradient(180deg, var(--card), var(--bg-elev)); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 26px 24px; transition: border-color .2s, transform .2s;
+  }
+  .card:hover { border-color: var(--border-hi); transform: translateY(-2px); }
+  .card-ico {
+    width: 42px; height: 42px; border-radius: 11px; display: grid; place-items: center; margin-bottom: 16px;
+    background: var(--accent-soft); border: 1px solid rgba(110,139,254,0.25);
+  }
+  .card-ico svg { width: 21px; height: 21px; stroke: var(--accent); }
+  .card h3 { font-size: 17px; font-weight: 650; margin-bottom: 8px; }
+  .card p { color: var(--muted); font-size: 14.5px; line-height: 1.55; }
+
+  /* models panel */
+  .models-panel {
+    background: var(--card); border: 1px solid var(--border); border-radius: 20px; overflow: hidden;
+    box-shadow: 0 30px 80px -30px rgba(0,0,0,0.7);
+  }
+  .models-panel .shot-bar { background: var(--card-hi); }
+  .models-panel img { display: block; width: 100%; height: auto; }
+  .models-caption { padding: 18px 24px 22px; color: var(--muted); font-size: 14.5px; border-top: 1px solid var(--border); }
+  .models-caption b { color: var(--text); font-weight: 600; }
+  .chips { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; margin-bottom: 36px; }
+  .chip {
+    font-size: 13px; font-weight: 550; padding: 7px 14px; border-radius: 999px;
+    background: rgba(255,255,255,0.04); border: 1px solid var(--border); color: var(--muted);
+  }
+  .chip b { color: var(--text); font-weight: 600; }
+
+  /* gallery */
+  .gallery { display: grid; grid-template-columns: repeat(2, 1fr); gap: 22px; }
+  @media (max-width: 820px) { .gallery { grid-template-columns: 1fr; } }
+  .gallery figure { margin: 0; border-radius: var(--radius); overflow: hidden; border: 1px solid var(--border); background: var(--card); }
+  .gallery img { display: block; width: 100%; height: auto; }
+  .gallery figcaption { padding: 14px 18px; font-size: 13.5px; color: var(--muted); border-top: 1px solid var(--border); }
+  .gallery figcaption b { color: var(--text); font-weight: 600; }
+
+  /* steps */
+  .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; counter-reset: step; }
+  @media (max-width: 820px) { .steps { grid-template-columns: 1fr; } }
+  .step { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 28px 24px; }
+  .step-num {
+    width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center;
+    background: var(--accent-soft); border: 1px solid rgba(110,139,254,0.25);
+    color: var(--accent); font-weight: 700; font-size: 15px; margin-bottom: 14px; font-family: var(--mono);
+  }
+  .step h3 { font-size: 16px; font-weight: 650; margin-bottom: 6px; }
+  .step p { color: var(--muted); font-size: 14px; }
+
+  /* cta band */
+  .cta-band {
+    text-align: center; padding: 72px 36px; border-radius: 24px;
+    background: radial-gradient(ellipse at top, rgba(110,139,254,0.18), transparent 60%), var(--card);
+    border: 1px solid var(--border-hi);
+  }
+  .cta-band h2 { font-size: clamp(28px, 4vw, 40px); font-weight: 680; margin-bottom: 14px; }
+  .cta-band p { color: var(--muted); font-size: 17px; margin-bottom: 30px; }
+
+  /* footer */
+  footer { border-top: 1px solid var(--border); padding: 40px 0; color: var(--faint); font-size: 13.5px; }
+  .footer-inner { max-width: var(--maxw); margin: 0 auto; padding: 0 28px; display: flex; justify-content: space-between; gap: 18px; flex-wrap: wrap; }
+  .footer-inner a { color: var(--muted); } .footer-inner a:hover { color: var(--text); }
+
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } * { transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="glow" aria-hidden="true"></div>
+
+<nav>
+  <div class="nav-inner">
+    <div class="nav-logo"><img src="assets/icon.png" alt="Speaky icon"> Speaky</div>
+    <div class="nav-links">
+      <a href="#features">Features</a>
+      <a href="#models">Models</a>
+      <a href="#screens">Screenshots</a>
+      <a href="#install">Install</a>
+      <a class="btn btn-primary nav-cta" href="https://github.com/niteenautade/speaky/releases/latest">Download</a>
+    </div>
+  </div>
+</nav>
+
+<header class="hero">
+  <div class="wrap">
+    <span class="badge"><span class="dot"></span> 100% offline · No cloud · No accounts</span>
+    <h1>Hold Option.<br>Speak. Done.</h1>
+    <p class="sub">Speaky is a native macOS push-to-talk dictation app that transcribes entirely on your Mac, using open-source speech models that never send your voice anywhere.</p>
+    <div class="hero-actions">
+      <a class="btn btn-primary" href="https://github.com/niteenautade/speaky/releases/latest">
+        <svg class="hero-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
+        Download for macOS
+      </a>
+      <a class="btn btn-ghost" href="https://github.com/niteenautade/speaky">View on GitHub</a>
+    </div>
+    <div class="hero-meta">
+      <span>macOS 11.0+</span>
+      <span>Intel &amp; Apple Silicon</span>
+      <span>Free &amp; open source</span>
+    </div>
+  </div>
+
+  <div class="hero-shot">
+    <div class="shot-frame">
+      <div class="shot-bar"><i></i><i></i><i></i></div>
+      <img src="assets/screenshots/settings-models.png" alt="Speaky Settings — Models tab showing the sortable model catalog" width="840" height="620" loading="lazy">
+    </div>
+    <div class="hud-strip">
+      <img class="hud-pill" src="assets/screenshots/hud-listening.png" alt="Speaky floating transcript pill while listening" height="44">
+      <img class="hud-pill" src="assets/screenshots/hud-transcribing.png" alt="Speaky floating pill showing Transcribing…" height="44">
+    </div>
+  </div>
+</header>
+
+<section id="features">
+  <div class="wrap">
+    <div class="sec-head">
+      <div class="sec-eyebrow">Why Speaky</div>
+      <h2>Everything a dictation tool should be, minus the cloud.</h2>
+      <p>Built for people who talk faster than they type and would rather not ship their voice to a server.</p>
+    </div>
+    <div class="grid">
+      <div class="card">
+        <div class="card-ico"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><path d="M12 19v3"/></svg></div>
+        <h3>Option push-to-talk</h3>
+        <p>Hold ⌥ to speak, release to insert punctuated text at your cursor. Pressing any other key while holding ⌥ cancels dictation so normal macOS shortcuts keep working.</p>
+      </div>
+      <div class="card">
+        <div class="card-ico"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 4 5v6c0 5 3.5 8.5 8 11 4.5-2.5 8-6 8-11V5z"/><path d="m9 12 2 2 4-4"/></svg></div>
+        <h3>Private by design</h3>
+        <p>All inference happens on-device. No network calls, no accounts, no audio leaving your Mac. Models download once and run entirely offline.</p>
+      </div>
+      <div class="card">
+        <div class="card-ico"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2-7 4 14 2-7h6"/></svg></div>
+        <h3>Live transcript pill</h3>
+        <p>An auto-expanding floating HUD shows the full transcript while you speak long sentences, so you can keep your eyes on your work.</p>
+      </div>
+      <div class="card">
+        <div class="card-ico"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M4 12h16M4 17h10"/></svg></div>
+        <h3>Model catalog with sort</h3>
+        <p>Search, filter by language, sort by size, accuracy or speed, download, benchmark, and switch between open-source ASR models in one place.</p>
+      </div>
+      <div class="card">
+        <div class="card-ico"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="8" cy="6" r="2" fill="currentColor" stroke="none"/><circle cx="16" cy="12" r="2" fill="currentColor" stroke="none"/></svg></div>
+        <h3>Custom dictionary</h3>
+        <p>Add names, jargon, or “Misheard → Correct” rules to bias decoding and auto-correct live &amp; final transcripts.</p>
+      </div>
+      <div class="card">
+        <div class="card-ico"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v3m0 12v3M3 12h3m12 0h3M5.6 5.6l2.1 2.1m8.6 8.6 2.1 2.1m0-12.8-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg></div>
+        <h3>Offline grammar &amp; formatting</h3>
+        <p>Optional smart formatting (lists, paragraphs, numbers, dates) plus on-device Harper, T5-Efficient-Tiny and CoEdIT-Small cleanup.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="models" style="padding-top:20px;">
+  <div class="wrap">
+    <div class="sec-head">
+      <div class="sec-eyebrow">24 models · 9 languages</div>
+      <h2>Pick the model that fits your voice and your Mac.</h2>
+      <p>Every model is open source and runs on-device. Filter by language, sort by size or accuracy, and benchmark speed on your own hardware.</p>
+    </div>
+    <div class="chips">
+      <span class="chip"><b>Whisper</b> · GGML</span>
+      <span class="chip"><b>Moonshine</b> · ONNX</span>
+      <span class="chip"><b>TinyASR</b> · Zipformer</span>
+      <span class="chip"><b>Shruti</b> · Hindi / Hinglish</span>
+    </div>
+    <div class="models-panel">
+      <div class="shot-bar"><i></i><i></i><i></i></div>
+      <img src="assets/screenshots/settings-models.png" alt="Models tab — filter by language, sort by size accuracy or speed" width="840" height="620" loading="lazy">
+    </div>
+    <p class="models-caption"><b>Sortable catalog.</b> Click <b>Size</b>, <b>Accuracy</b>, <b>Speed</b> or <b>Model</b> to sort; the language dropdown defaults to English and composes with the text search.</p>
+  </div>
+</section>
+
+<section id="screens" style="padding-top:20px;">
+  <div class="wrap">
+    <div class="sec-head">
+      <div class="sec-eyebrow">A look inside</div>
+      <h2>Four tabs. Nothing in your way.</h2>
+    </div>
+    <div class="gallery">
+      <figure>
+        <img src="assets/screenshots/settings-general.png" alt="General settings: trigger key, microphone, sensitivity, insertion, grammar cleanup" width="840" height="620" loading="lazy">
+        <figcaption><b>General</b> — trigger key, microphone, gain, insertion mode, decoding and grammar cleanup.</figcaption>
+      </figure>
+      <figure>
+        <img src="assets/screenshots/settings-dictionary.png" alt="Dictionary tab with misheard to correct word rules" width="840" height="620" loading="lazy">
+        <figcaption><b>Dictionary</b> — names, jargon and misheard→correct rules that bias decoding.</figcaption>
+      </figure>
+      <figure>
+        <img src="assets/screenshots/settings-history.png" alt="History tab listing recent dictations with playable audio" width="840" height="620" loading="lazy">
+        <figcaption><b>History</b> — last 20 dictations with raw vs corrected text and playable audio.</figcaption>
+      </figure>
+      <figure>
+        <img src="assets/screenshots/settings-models.png" alt="Models tab with sortable table of ASR models" width="840" height="620" loading="lazy">
+        <figcaption><b>Models</b> — download, benchmark, and switch models with a filterable, sortable table.</figcaption>
+      </figure>
+    </div>
+  </div>
+</section>
+
+<section id="install" style="padding-top:20px;">
+  <div class="wrap">
+    <div class="sec-head">
+      <div class="sec-eyebrow">Install</div>
+      <h2>Up and dictating in under a minute.</h2>
+    </div>
+    <div class="steps">
+      <div class="step">
+        <div class="step-num">1</div>
+        <h3>Download the DMG</h3>
+        <p>Grab the latest universal build from <a href="https://github.com/niteenautade/speaky/releases/latest" style="color:var(--accent)">GitHub Releases</a>.</p>
+      </div>
+      <div class="step">
+        <div class="step-num">2</div>
+        <h3>Drag to Applications</h3>
+        <p>Open the DMG and drag <b>Speaky</b> into your Applications folder.</p>
+      </div>
+      <div class="step">
+        <div class="step-num">3</div>
+        <h3>Grant permissions</h3>
+        <p>Allow Microphone and Accessibility on first launch, then hold ⌥ and speak.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section style="padding-top:0;">
+  <div class="wrap">
+    <div class="cta-band">
+      <h2>Your voice, your machine.</h2>
+      <p>Free, open source, and built for macOS 11+ on both Intel and Apple Silicon.</p>
+      <div class="hero-actions" style="margin-top:0;">
+        <a class="btn btn-primary" href="https://github.com/niteenautade/speaky/releases/latest">Download Speaky</a>
+        <a class="btn btn-ghost" href="https://github.com/niteenautade/speaky">Star on GitHub</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="footer-inner">
+    <div>Speaky — offline push-to-talk dictation for macOS. Built with tinyasr, whisper.cpp and Moonshine.</div>
+    <div><a href="https://github.com/niteenautade/speaky">GitHub</a></div>
+  </div>
+</footer>
+
+</body>
+</html>

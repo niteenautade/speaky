@@ -825,11 +825,39 @@
     NSMutableParagraphStyle *paragraph = [[NSMutableParagraphStyle alloc] init];
     paragraph.alignment = NSTextAlignmentLeft;
     paragraph.lineBreakMode = NSLineBreakByTruncatingTail;
+
+    // Reserve room for the sort arrow on sortable columns so the label
+    // never runs under it.
+    NSInteger direction = self.sortArrowDirection;
+    if (direction != 0) {
+        textRect.size.width = MAX(0.0, textRect.size.width - 12.0);
+    }
     [title drawInRect:textRect withAttributes:@{
         NSFontAttributeName: font,
         NSForegroundColorAttributeName: [SettingsTheme textSecondary],
         NSParagraphStyleAttributeName: paragraph,
     }];
+
+    if (direction != 0) {
+        BOOL up = (direction > 0);
+        CGFloat cx = cellFrame.origin.x + cellFrame.size.width - 16.0;
+        CGFloat cy = round(NSMidY(cellFrame));
+        NSBezierPath *arrow = [NSBezierPath bezierPath];
+        if (up) {
+            [arrow moveToPoint:NSMakePoint(cx - 4.0, cy + 2.0)];
+            [arrow lineToPoint:NSMakePoint(cx, cy - 2.0)];
+            [arrow lineToPoint:NSMakePoint(cx + 4.0, cy + 2.0)];
+        } else {
+            [arrow moveToPoint:NSMakePoint(cx - 4.0, cy - 2.0)];
+            [arrow lineToPoint:NSMakePoint(cx, cy + 2.0)];
+            [arrow lineToPoint:NSMakePoint(cx + 4.0, cy - 2.0)];
+        }
+        [arrow setLineWidth:1.5];
+        [arrow setLineCapStyle:NSLineCapStyleRound];
+        [arrow setLineJoinStyle:NSLineJoinStyleRound];
+        [[SettingsTheme accent] setStroke];
+        [arrow stroke];
+    }
 }
 
 @end

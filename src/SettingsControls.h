@@ -64,6 +64,8 @@ typedef NS_ENUM(NSInteger, SettingsButtonStyle) {
 @end
 
 @interface SettingsHeaderCell : NSTableHeaderCell
+/// 0 = none, 1 = ascending, -1 = descending. Drawn as an arrow on the right.
+@property (nonatomic, assign) NSInteger sortArrowDirection;
 @end
 
 @interface SettingsSidebarItemView : NSTableCellView

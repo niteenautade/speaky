@@ -1,15 +1,30 @@
-use crate::onnx::{dequant_u8_table, find_node_weight, parse_onnx, softmax_row, QLinear, RawTensor};
+use crate::onnx::{dequant_u8_table, find_node_weight, parse_onnx, softmax_row, ParsedOnnxGraph, QLinear, RawTensor};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
 
-const D_MODEL: usize = 288;
-const N_HEADS: usize = 8;
-const D_KV: usize = 36;
-const ROTARY_DIM: usize = 32;
-const N_LAYERS: usize = 6;
-const VOCAB_SIZE: usize = 32768;
+/// Per-checkpoint shape. Read from the ONNX weights at load time:
+/// Tiny checkpoints are d_model 288 / 6 layers, Base checkpoints 416 / 8.
+struct Dim {
+    d_model: usize,
+    n_heads: usize,
+    d_kv: usize,
+    rotary_dim: usize,
+    n_layers: usize,
+    vocab: usize,
+}
+
+impl Dim {
+    fn new(d_model: usize, n_layers: usize, vocab: usize) -> Self {
+        let n_heads = 8;
+        let d_kv = d_model / n_heads;
+        // rotary covers 32 dims for both Tiny (partial 0.9 of 36) and Base
+        // (partial 0.62 of 52); the head tail stays unrotated.
+        let rotary_dim = 32.min(d_kv);
+        Self { d_model, n_heads, d_kv, rotary_dim, n_layers, vocab }
+    }
+}
 
 struct Conv1d {
     out_ch: usize,
@@ -31,15 +46,25 @@ impl Conv1d {
         let in_ch = qt.dims[1];
         let kernel = qt.dims[2];
         let scale = inits[&format!("{prefix}.weight_scale")].floats[0];
-        let zp = inits
-            .get(&format!("{prefix}.weight_zero_point"))
-            .and_then(|t| t.floats.first().copied())
-            .unwrap_or(0.0);
-        let weights: Vec<f32> = qt
-            .raw
-            .iter()
-            .map(|&b| ((b as i8) as f32) * scale + zp)
-            .collect();
+        // Two export conventions. English Tiny ships int8 weights (dtype 3)
+        // with a float offset in the zero-point tensor; the other checkpoints
+        // ship uint8 weights (dtype 2) with an integer zero point.
+        let zt = inits.get(&format!("{prefix}.weight_zero_point"));
+        let weights: Vec<f32> = match (qt.dtype, zt) {
+            (2, Some(t)) => {
+                let zp = t.ints.first().copied().unwrap_or(0) as f32;
+                qt.raw.iter().map(|&b| ((b as f32) - zp) * scale).collect()
+            }
+            (_, Some(t)) => {
+                let off = t.floats.first().copied().unwrap_or(0.0);
+                qt.raw.iter().map(|&b| ((b as i8) as f32) * scale + off).collect()
+            }
+            (_, None) => qt
+                .raw
+                .iter()
+                .map(|&b| (if qt.dtype == 2 { b as f32 } else { (b as i8) as f32 }) * scale)
+                .collect(),
+        };
         let bias = inits
             .get(&format!("{prefix}.bias"))
             .map(|t| t.floats.clone());
@@ -120,10 +145,10 @@ fn silu(x: f32) -> f32 {
     x / (1.0f32 + (-x).exp())
 }
 
-fn apply_rope(vec: &mut [f32], pos: usize) {
-    // Interleaved pairs (2i, 2i+1) for i in 0..(ROTARY_DIM/2); tail dims unrotated.
-    for pair in 0..(ROTARY_DIM / 2) {
-        let freq = 10000.0f32.powf(-(2.0f32 * pair as f32) / ROTARY_DIM as f32);
+fn apply_rope(vec: &mut [f32], pos: usize, rotary_dim: usize) {
+    // Interleaved pairs (2i, 2i+1) for i in 0..(rotary_dim/2); tail dims unrotated.
+    for pair in 0..(rotary_dim / 2) {
+        let freq = 10000.0f32.powf(-(2.0f32 * pair as f32) / rotary_dim as f32);
         let theta = (pos as f32) * freq;
         let (sin_t, cos_t) = theta.sin_cos();
         let x0 = vec[2 * pair];
@@ -159,49 +184,53 @@ struct DecLayer {
 }
 
 fn run_attn(
+    dim: &Dim,
     attn: &EncAttn,
-    q_proj: &mut [f32], // [q_len, D_MODEL]
+    q_proj: &mut [f32], // [q_len, d_model]
     q_len: usize,
     q_pos_offset: usize,
-    k_proj: &[f32], // [kv_len, D_MODEL]
-    v_proj: &[f32], // [kv_len, D_MODEL]
+    k_proj: &[f32], // [kv_len, d_model]
+    v_proj: &[f32], // [kv_len, d_model]
     kv_len: usize,
     rope_q_and_k: bool,
 ) -> Vec<f32> {
+    let d_model = dim.d_model;
+    let n_heads = dim.n_heads;
+    let d_kv = dim.d_kv;
     if rope_q_and_k {
         for qi in 0..q_len {
             let pos = q_pos_offset + qi;
-            for h in 0..N_HEADS {
-                let off = qi * D_MODEL + h * D_KV;
-                apply_rope(&mut q_proj[off..off + D_KV], pos);
+            for h in 0..n_heads {
+                let off = qi * d_model + h * d_kv;
+                apply_rope(&mut q_proj[off..off + d_kv], pos, dim.rotary_dim);
             }
         }
     }
 
-    let inv_sqrt_d = 1.0f32 / (D_KV as f32).sqrt();
-    let mut ctx = vec![0.0f32; q_len * D_MODEL];
-    for h in 0..N_HEADS {
-        let h_off = h * D_KV;
+    let inv_sqrt_d = 1.0f32 / (d_kv as f32).sqrt();
+    let mut ctx = vec![0.0f32; q_len * d_model];
+    for h in 0..n_heads {
+        let h_off = h * d_kv;
         for qi in 0..q_len {
-            let q_slice = &q_proj[qi * D_MODEL + h_off..qi * D_MODEL + h_off + D_KV];
+            let q_slice = &q_proj[qi * d_model + h_off..qi * d_model + h_off + d_kv];
             let mut scores = vec![0.0f32; kv_len];
             for kj in 0..kv_len {
-                let k_slice = &k_proj[kj * D_MODEL + h_off..kj * D_MODEL + h_off + D_KV];
+                let k_slice = &k_proj[kj * d_model + h_off..kj * d_model + h_off + d_kv];
                 let mut dot = 0.0f32;
-                for d in 0..D_KV {
+                for d in 0..d_kv {
                     dot += q_slice[d] * k_slice[d];
                 }
                 scores[kj] = dot * inv_sqrt_d;
             }
             softmax_row(&mut scores);
-            let out_slice = &mut ctx[qi * D_MODEL + h_off..qi * D_MODEL + h_off + D_KV];
+            let out_slice = &mut ctx[qi * d_model + h_off..qi * d_model + h_off + d_kv];
             for kj in 0..kv_len {
                 let w = scores[kj];
                 if w == 0.0 {
                     continue;
                 }
-                let v_slice = &v_proj[kj * D_MODEL + h_off..kj * D_MODEL + h_off + D_KV];
-                for d in 0..D_KV {
+                let v_slice = &v_proj[kj * d_model + h_off..kj * d_model + h_off + d_kv];
+                for d in 0..d_kv {
                     out_slice[d] += w * v_slice[d];
                 }
             }
@@ -251,7 +280,71 @@ impl BpeDecoder {
     }
 }
 
+
+/// One of several possible names for the same projection. English exports
+/// call the attention output "dense" and the decoder MLP up/down; the
+/// non-English exports call them "o_proj" and "fc1/fc2".
+///
+/// The bias is resolved by trying every candidate name and keeping the one
+/// that exists: a missing bias used to be swallowed silently and produced
+/// fluent-looking garbage.
+fn w_any<F>(
+    _graph: &ParsedOnnxGraph,
+    w: &F,
+    pfx: &str,
+    candidates: &[&str],
+    bias_candidates: &[String],
+) -> Result<QLinear, String>
+where
+    F: Fn(&str, Option<&str>) -> Result<QLinear, String>,
+{
+    let mut last_err = String::new();
+    for sub in candidates {
+        match w(sub, None) {
+            Ok(mut q) => {
+                if q.bias.is_none() && !bias_candidates.is_empty() {
+                    let bias = find_bias(_graph, bias_candidates);
+                    if bias.is_none() && !bias_candidates.iter().any(|b| b.is_empty()) {
+                        return Err(format!(
+                            "node {pfx}{sub} found but none of the biases {bias_candidates:?} exist"
+                        ));
+                    }
+                    q.bias = bias;
+                }
+                return Ok(q);
+            }
+            Err(e) => last_err = e,
+        }
+    }
+    Err(if last_err.is_empty() {
+        format!("missing node {pfx} for {candidates:?}")
+    } else {
+        last_err
+    })
+}
+
+fn find_bias(graph: &ParsedOnnxGraph, names: &[String]) -> Option<Vec<f32>> {
+    names
+        .iter()
+        .filter(|n| !n.is_empty())
+        .find_map(|n| graph.inits.get(n).map(|t| t.floats.clone()))
+}
+
+/// Input tensor name at `index` of the first node with this op and name.
+fn graph_input_of(
+    node_io: &[(String, String, Vec<String>)],
+    op: &str,
+    name: &str,
+    index: usize,
+) -> Option<String> {
+    node_io
+        .iter()
+        .find(|(o, n, ins)| o == op && n == name && ins.len() > index)
+        .map(|(_, _, ins)| ins[index].clone())
+}
+
 pub struct SpeakyMoonshineModel {
+    dim: Dim,
     tok: BpeDecoder,
     conv1: Conv1d,
     gn_scale: Vec<f32>,
@@ -260,7 +353,7 @@ pub struct SpeakyMoonshineModel {
     conv3: Conv1d,
     enc_layers: Vec<EncLayer>,
     enc_final_ln: Vec<f32>,
-    emb: Vec<f32>, // [VOCAB_SIZE, D_MODEL]
+    emb: Vec<f32>, // [vocab, d_model]
     dec_layers: Vec<DecLayer>,
     dec_final_ln: Vec<f32>,
 }
@@ -272,26 +365,58 @@ impl SpeakyMoonshineModel {
         let enc = parse_onnx(&dir.join("encoder_model_quantized.onnx"))?;
         let dec = parse_onnx(&dir.join("decoder_model_quantized.onnx"))?;
 
+        // Shape comes from the weights themselves: conv1 is [d_model, 1, 127],
+        // the layer norm weights are [d_model], and the embedding table carries
+        // [vocab, d_model]. Tiny is 288/6, Base is 416/8.
+        let conv1_t = enc
+            .inits
+            .get("conv1.weight_quantized")
+            .ok_or_else(|| "missing conv1 weights".to_string())?;
+        let d_model = *conv1_t
+            .dims
+            .first()
+            .ok_or_else(|| "conv1 has no shape".to_string())?;
+        let n_layers = (0..)
+            .take_while(|b| {
+                enc.inits
+                    .contains_key(&format!("layers.{b}.input_layernorm.weight"))
+            })
+            .count();
+        if n_layers == 0 {
+            return Err("no encoder layers".to_string());
+        }
+        let emb_t = dec
+            .inits
+            .get("model.decoder.embed_tokens.weight_quantized")
+            .ok_or_else(|| "missing embed_tokens".to_string())?;
+        let emb_scale = dec.inits["model.decoder.embed_tokens.weight_scale"].floats[0];
+        let emb_zp = *dec.inits["model.decoder.embed_tokens.weight_zero_point"]
+            .ints
+            .first()
+            .unwrap_or(&0) as f32;
+        let vocab = emb_t.dims.first().copied().unwrap_or(0);
+        if d_model == 0 || vocab == 0 {
+            return Err("invalid model shape".to_string());
+        }
+        let dim = Dim::new(d_model, n_layers, vocab);
+
         let conv1 = Conv1d::from_quantized(&enc.inits, "conv1", 64)?;
         let conv2 = Conv1d::from_quantized(&enc.inits, "conv2", 3)?;
         let conv3 = Conv1d::from_quantized(&enc.inits, "conv3", 2)?;
 
-        let gn_scale = enc
-            .inits
-            .values()
-            .find(|t| t.dims == [D_MODEL, 1] && t.floats.iter().all(|&x| x >= 0.0))
+        // GroupNorm affine: traced through the graph rather than by fixed
+        // "onnx::Mul_*"/"onnx::Add_*" names, which differ per export.
+        let gn_scale = graph_input_of(&enc.node_io, "Mul", "/groupnorm/Mul", 1)
+            .and_then(|name| enc.inits.get(&name))
             .map(|t| t.floats.clone())
-            .or_else(|| enc.inits.get("onnx::Mul_1488").map(|t| t.floats.clone()))
             .ok_or_else(|| "missing groupnorm scale".to_string())?;
-        let gn_bias = enc
-            .inits
-            .get("onnx::Add_1489")
-            .or_else(|| enc.inits.values().find(|t| t.dims == [D_MODEL, 1] && t.floats.iter().any(|&x| x < 0.0)))
+        let gn_bias = graph_input_of(&enc.node_io, "Add", "/groupnorm/Add", 1)
+            .and_then(|name| enc.inits.get(&name))
             .map(|t| t.floats.clone())
             .ok_or_else(|| "missing groupnorm bias".to_string())?;
 
-        let mut enc_layers = Vec::with_capacity(N_LAYERS);
-        for b in 0..N_LAYERS {
+        let mut enc_layers = Vec::with_capacity(dim.n_layers);
+        for b in 0..dim.n_layers {
             let pfx = format!("/layers.{b}/");
             let w = |sub: &str, bias_name: Option<&str>| -> Result<QLinear, String> {
                 let key = format!("{pfx}{sub}");
@@ -307,7 +432,7 @@ impl SpeakyMoonshineModel {
                     q: w("self_attn/q_proj/", None)?,
                     k: w("self_attn/k_proj/", None)?,
                     v: w("self_attn/v_proj/", None)?,
-                    o: w("self_attn/dense/", None)?,
+                    o: w_any(&enc, &w, &pfx, &["self_attn/dense/", "self_attn/o_proj/"], &[])?,
                 },
                 ln1: enc.inits[&format!("layers.{b}.post_attention_layernorm.weight")]
                     .floats
@@ -318,16 +443,10 @@ impl SpeakyMoonshineModel {
         }
         let enc_final_ln = enc.inits["layer_norm.weight"].floats.clone();
 
-        let emb_t = &dec.inits["model.decoder.embed_tokens.weight_quantized"];
-        let emb_scale = dec.inits["model.decoder.embed_tokens.weight_scale"].floats[0];
-        let emb_zp = *dec.inits["model.decoder.embed_tokens.weight_zero_point"]
-            .ints
-            .first()
-            .unwrap_or(&0) as f32;
         let emb = dequant_u8_table(emb_t, emb_scale, emb_zp);
 
-        let mut dec_layers = Vec::with_capacity(N_LAYERS);
-        for b in 0..N_LAYERS {
+        let mut dec_layers = Vec::with_capacity(dim.n_layers);
+        for b in 0..dim.n_layers {
             let pfx = format!("/model/decoder/layers.{b}/");
             let w = |sub: &str, bias_name: Option<&str>| -> Result<QLinear, String> {
                 let key = format!("{pfx}{sub}");
@@ -335,6 +454,26 @@ impl SpeakyMoonshineModel {
                     .ok_or_else(|| format!("missing decoder node {key}"))?;
                 QLinear::from_weight_tensor(&dec.inits, wn, bias_name)
             };
+            let up = w_any(
+                &dec,
+                &w,
+                &pfx,
+                &["mlp/up_proj/", "mlp/fc1/"],
+                &[
+                    format!("model.decoder.layers.{b}.mlp.up_proj.bias"),
+                    format!("model.decoder.layers.{b}.mlp.fc1.bias"),
+                ],
+            )?;
+            let down = w_any(
+                &dec,
+                &w,
+                &pfx,
+                &["mlp/down_proj/", "mlp/fc2/"],
+                &[
+                    format!("model.decoder.layers.{b}.mlp.down_proj.bias"),
+                    format!("model.decoder.layers.{b}.mlp.fc2.bias"),
+                ],
+            )?;
             dec_layers.push(DecLayer {
                 ln0: dec.inits[&format!("model.decoder.layers.{b}.input_layernorm.weight")]
                     .floats
@@ -343,7 +482,7 @@ impl SpeakyMoonshineModel {
                     q: w("self_attn/q_proj/", None)?,
                     k: w("self_attn/k_proj/", None)?,
                     v: w("self_attn/v_proj/", None)?,
-                    o: w("self_attn/dense/", None)?,
+                    o: w_any(&dec, &w, &pfx, &["self_attn/dense/", "self_attn/o_proj/"], &[])?,
                 },
                 ln1: dec.inits[&format!("model.decoder.layers.{b}.post_attention_layernorm.weight")]
                     .floats
@@ -352,18 +491,19 @@ impl SpeakyMoonshineModel {
                     q: w("encoder_attn/q_proj/", None)?,
                     k: w("encoder_attn/k_proj/", None)?,
                     v: w("encoder_attn/v_proj/", None)?,
-                    o: w("encoder_attn/dense/", None)?,
+                    o: w_any(&dec, &w, &pfx, &["encoder_attn/dense/", "encoder_attn/o_proj/"], &[])?,
                 },
                 ln2: dec.inits[&format!("model.decoder.layers.{b}.final_layernorm.weight")]
                     .floats
                     .clone(),
-                up_proj: w("mlp/up_proj/", Some(&format!("model.decoder.layers.{b}.mlp.up_proj.bias")))?,
-                down_proj: w("mlp/down_proj/", Some(&format!("model.decoder.layers.{b}.mlp.down_proj.bias")))?,
+                up_proj: up,
+                down_proj: down,
             });
         }
         let dec_final_ln = dec.inits["model.decoder.norm.weight"].floats.clone();
 
         Ok(Self {
+            dim,
             tok,
             conv1,
             gn_scale,
@@ -379,6 +519,12 @@ impl SpeakyMoonshineModel {
     }
 
     pub fn transcribe(&self, samples: &[f32]) -> String {
+        let dim = &self.dim;
+        let d_model = dim.d_model;
+        let n_heads = dim.n_heads;
+        let d_kv = dim.d_kv;
+        let n_layers = dim.n_layers;
+
         // Moonshine requires enough samples to survive conv1/conv2/conv3 strides (~0.25s min).
         let mut padded;
         let audio = if samples.len() < 4000 {
@@ -397,12 +543,12 @@ impl SpeakyMoonshineModel {
             *v = v.tanh();
         }
 
-        // GroupNorm(num_groups=1, num_channels=288)
+        // GroupNorm(num_groups=1, num_channels=d_model)
         let n_elem = c1.len() as f32;
         let mean = c1.iter().sum::<f32>() / n_elem;
         let var = c1.iter().map(|&v| (v - mean) * (v - mean)).sum::<f32>() / n_elem;
         let inv_std = 1.0f32 / (var + 1e-5f32).sqrt();
-        for ch in 0..D_MODEL {
+        for ch in 0..d_model {
             let sc = self.gn_scale[ch];
             let bs = self.gn_bias[ch];
             let row = &mut c1[ch * l1..(ch + 1) * l1];
@@ -427,32 +573,32 @@ impl SpeakyMoonshineModel {
             *v = gelu_erf(*v);
         }
 
-        // Transpose [D_MODEL, l3] -> [l3, D_MODEL]
+        // Transpose [d_model, l3] -> [l3, d_model]
         let slen = l3;
-        let mut h = vec![0.0f32; slen * D_MODEL];
-        for ch in 0..D_MODEL {
+        let mut h = vec![0.0f32; slen * d_model];
+        for ch in 0..d_model {
             for t in 0..slen {
-                h[t * D_MODEL + ch] = c3[ch * slen + t];
+                h[t * d_model + ch] = c3[ch * slen + t];
             }
         }
 
         for layer in &self.enc_layers {
-            let n0 = layer_norm(&h, slen, D_MODEL, &layer.ln0);
+            let n0 = layer_norm(&h, slen, d_model, &layer.ln0);
             let mut q = layer.attn.q.forward(&n0, slen);
             let mut k = layer.attn.k.forward(&n0, slen);
             let v = layer.attn.v.forward(&n0, slen);
             for kj in 0..slen {
-                for hd in 0..N_HEADS {
-                    let off = kj * D_MODEL + hd * D_KV;
-                    apply_rope(&mut k[off..off + D_KV], kj);
+                for hd in 0..n_heads {
+                    let off = kj * d_model + hd * d_kv;
+                    apply_rope(&mut k[off..off + d_kv], kj, dim.rotary_dim);
                 }
             }
-            let a = run_attn(&layer.attn, &mut q, slen, 0, &k, &v, slen, true);
+            let a = run_attn(dim, &layer.attn, &mut q, slen, 0, &k, &v, slen, true);
             for i in 0..h.len() {
                 h[i] += a[i];
             }
 
-            let n1 = layer_norm(&h, slen, D_MODEL, &layer.ln1);
+            let n1 = layer_norm(&h, slen, d_model, &layer.ln1);
             let mut f = layer.fc1.forward(&n1, slen);
             for val in &mut f {
                 *val = gelu_erf(*val);
@@ -462,18 +608,18 @@ impl SpeakyMoonshineModel {
                 h[i] += o[i];
             }
         }
-        let enc_out = layer_norm(&h, slen, D_MODEL, &self.enc_final_ln);
+        let enc_out = layer_norm(&h, slen, d_model, &self.enc_final_ln);
 
-        // Precompute cross-attention K and V for all 6 decoder layers.
-        let mut cross_kv: Vec<(Vec<f32>, Vec<f32>)> = Vec::with_capacity(N_LAYERS);
+        // Precompute cross-attention K and V for every decoder layer.
+        let mut cross_kv: Vec<(Vec<f32>, Vec<f32>)> = Vec::with_capacity(n_layers);
         for layer in &self.dec_layers {
             let ck = layer.cross_attn.k.forward(&enc_out, slen);
             let cv = layer.cross_attn.v.forward(&enc_out, slen);
             cross_kv.push((ck, cv));
         }
 
-        let mut self_k_cache: Vec<Vec<f32>> = (0..N_LAYERS).map(|_| Vec::new()).collect();
-        let mut self_v_cache: Vec<Vec<f32>> = (0..N_LAYERS).map(|_| Vec::new()).collect();
+        let mut self_k_cache: Vec<Vec<f32>> = (0..n_layers).map(|_| Vec::new()).collect();
+        let mut self_v_cache: Vec<Vec<f32>> = (0..n_layers).map(|_| Vec::new()).collect();
 
         // Cap tokens proportional to audio duration (~6 tokens/sec * safety factor) to prevent hallucination.
         let max_steps = ((audio.len() as f32 / 16000.0) * 12.0 + 16.0).clamp(16.0, 256.0) as usize;
@@ -481,24 +627,25 @@ impl SpeakyMoonshineModel {
         let mut cur_token = 1u32; // <s> = decoder_start_token_id = 1
 
         for step in 0..max_steps {
-            let idx = (cur_token as usize) * D_MODEL;
-            let mut dh = vec![0.0f32; D_MODEL];
-            if idx + D_MODEL <= self.emb.len() {
-                dh.copy_from_slice(&self.emb[idx..idx + D_MODEL]);
+            let idx = (cur_token as usize) * d_model;
+            let mut dh = vec![0.0f32; d_model];
+            if idx + d_model <= self.emb.len() {
+                dh.copy_from_slice(&self.emb[idx..idx + d_model]);
             }
 
             for (bi, layer) in self.dec_layers.iter().enumerate() {
-                let n0 = layer_norm(&dh, 1, D_MODEL, &layer.ln0);
+                let n0 = layer_norm(&dh, 1, d_model, &layer.ln0);
                 let mut q = layer.self_attn.q.forward(&n0, 1);
                 let mut k_new = layer.self_attn.k.forward(&n0, 1);
                 let v_new = layer.self_attn.v.forward(&n0, 1);
-                for hd in 0..N_HEADS {
-                    let off = hd * D_KV;
-                    apply_rope(&mut k_new[off..off + D_KV], step);
+                for hd in 0..n_heads {
+                    let off = hd * d_kv;
+                    apply_rope(&mut k_new[off..off + d_kv], step, dim.rotary_dim);
                 }
                 self_k_cache[bi].extend_from_slice(&k_new);
                 self_v_cache[bi].extend_from_slice(&v_new);
                 let sa = run_attn(
+                    dim,
                     &layer.self_attn,
                     &mut q,
                     1,
@@ -508,13 +655,14 @@ impl SpeakyMoonshineModel {
                     step + 1,
                     true,
                 );
-                for i in 0..D_MODEL {
+                for i in 0..d_model {
                     dh[i] += sa[i];
                 }
 
-                let n1 = layer_norm(&dh, 1, D_MODEL, &layer.ln1);
+                let n1 = layer_norm(&dh, 1, d_model, &layer.ln1);
                 let mut cq = layer.cross_attn.q.forward(&n1, 1);
                 let ca = run_attn(
+                    dim,
                     &layer.cross_attn,
                     &mut cq,
                     1,
@@ -524,11 +672,11 @@ impl SpeakyMoonshineModel {
                     slen,
                     false,
                 );
-                for i in 0..D_MODEL {
+                for i in 0..d_model {
                     dh[i] += ca[i];
                 }
 
-                let n2 = layer_norm(&dh, 1, D_MODEL, &layer.ln2);
+                let n2 = layer_norm(&dh, 1, d_model, &layer.ln2);
                 let up = layer.up_proj.forward(&n2, 1);
                 let half = up.len() / 2;
                 let mut gated = Vec::with_capacity(half);
@@ -536,19 +684,19 @@ impl SpeakyMoonshineModel {
                     gated.push(up[i] * silu(up[half + i]));
                 }
                 let o = layer.down_proj.forward(&gated, 1);
-                for i in 0..D_MODEL {
+                for i in 0..d_model {
                     dh[i] += o[i];
                 }
             }
 
-            let dnorm = layer_norm(&dh, 1, D_MODEL, &self.dec_final_ln);
-            // Compute logits against tied embed_tokens table [VOCAB_SIZE, D_MODEL].
+            let dnorm = layer_norm(&dh, 1, d_model, &self.dec_final_ln);
+            // Compute logits against tied embed_tokens table [vocab, d_model].
             let mut best_id = 2u32;
             let mut best_score = f32::NEG_INFINITY;
-            for vid in 0..VOCAB_SIZE {
-                let erow = &self.emb[vid * D_MODEL..(vid + 1) * D_MODEL];
+            for vid in 0..dim.vocab {
+                let erow = &self.emb[vid * d_model..(vid + 1) * d_model];
                 let mut dot = 0.0f32;
-                for d in 0..D_MODEL {
+                for d in 0..d_model {
                     dot += dnorm[d] * erow[d];
                 }
                 if dot > best_score {

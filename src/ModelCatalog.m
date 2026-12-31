@@ -191,10 +191,167 @@
                                      localFilename:@"moonshine-tiny-q8"
                                          isGzipped:NO
                                          sizeBytes:31507911
-                           estimatedRealtimeFactor:3.0
+                           estimatedRealtimeFactor:3.3
+                                  speedTierSummary:@"Fast"
+                                   accuracySummary:@"~94% (Good)"
+                                    accuracyDetail:@"Moonshine Tiny Q8 ONNX (encoder + decoder + tokenizer) • English • 3.3× RT measured, 6.1% mean WER (6 clips)"],
+
+            [[ASRModelDescriptor alloc] initWithID:@"moonshine-base-en"
+                                       displayName:@"Moonshine Base (INT8)"
+                                        engineKind:ASREngineKindMoonshine
+                                      languageCode:@"en"
+                                   languageSummary:@"English"
+                                   remoteURLString:@"https://huggingface.co/onnx-community/moonshine-base-ONNX/resolve/main"
+                                     localFilename:@"moonshine-base-en"
+                                         isGzipped:NO
+                                         sizeBytes:66197600
+                           estimatedRealtimeFactor:1.5
                                   speedTierSummary:@"Moderate"
+                                   accuracySummary:@"~92% (Good)"
+                                    accuracyDetail:@"Moonshine Base 58M INT8 ONNX • 10.07% WER (Open ASR Leaderboard avg) • English • 1.5× RT measured, 8.5% mean WER (6 clips)"],
+            [[ASRModelDescriptor alloc] initWithID:@"moonshine-tiny-ja"
+                                       displayName:@"Moonshine Tiny Japanese"
+                                        engineKind:ASREngineKindMoonshine
+                                      languageCode:@"ja"
+                                   languageSummary:@"Japanese"
+                                   remoteURLString:@"https://huggingface.co/onnx-community/moonshine-tiny-ja-ONNX/resolve/main"
+                                     localFilename:@"moonshine-tiny-ja"
+                                         isGzipped:NO
+                                         sizeBytes:31755922
+                           estimatedRealtimeFactor:2.8
+                                  speedTierSummary:@"Fast"
                                    accuracySummary:@"~90% (Good)"
-                                    accuracyDetail:@"Moonshine Tiny Q8 ONNX (encoder + decoder + tokenizer) • English"],
+                                    accuracyDetail:@"Moonshine Tiny 26M INT8 ONNX • 19.7% CER • Japanese • 2.8× RT measured, 7.7% mean CER (6 clips)"],
+            [[ASRModelDescriptor alloc] initWithID:@"moonshine-tiny-zh"
+                                       displayName:@"Moonshine Tiny Mandarin"
+                                        engineKind:ASREngineKindMoonshine
+                                      languageCode:@"zh"
+                                   languageSummary:@"Mandarin"
+                                   remoteURLString:@"https://huggingface.co/onnx-community/moonshine-tiny-zh-ONNX/resolve/main"
+                                     localFilename:@"moonshine-tiny-zh"
+                                         isGzipped:NO
+                                         sizeBytes:31755921
+                           estimatedRealtimeFactor:3.0
+                                  speedTierSummary:@"Fast"
+                                   accuracySummary:@"~94% (Good)"
+                                    accuracyDetail:@"Moonshine Tiny 26M INT8 ONNX • 16.1% CER • Mandarin • 3.0× RT measured, 0.0% mean CER (6 clips)"],
+            [[ASRModelDescriptor alloc] initWithID:@"moonshine-tiny-ar"
+                                       displayName:@"Moonshine Tiny Arabic"
+                                        engineKind:ASREngineKindMoonshine
+                                      languageCode:@"ar"
+                                   languageSummary:@"Arabic"
+                                   remoteURLString:@"https://huggingface.co/onnx-community/moonshine-tiny-ar-ONNX/resolve/main"
+                                     localFilename:@"moonshine-tiny-ar"
+                                         isGzipped:NO
+                                         sizeBytes:31755553
+                           estimatedRealtimeFactor:2.7
+                                  speedTierSummary:@"Fast"
+                                   accuracySummary:@"~54% (Weak)"
+                                    accuracyDetail:@"Moonshine Tiny 26M INT8 ONNX • Arabic • 2.7× RT measured, 46.0% mean WER (6 clips)"],
+            [[ASRModelDescriptor alloc] initWithID:@"moonshine-tiny-ko"
+                                       displayName:@"Moonshine Tiny Korean"
+                                        engineKind:ASREngineKindMoonshine
+                                      languageCode:@"ko"
+                                   languageSummary:@"Korean"
+                                   remoteURLString:@"https://huggingface.co/onnx-community/moonshine-tiny-ko-ONNX/resolve/main"
+                                     localFilename:@"moonshine-tiny-ko"
+                                         isGzipped:NO
+                                         sizeBytes:31755552
+                           estimatedRealtimeFactor:2.4
+                                  speedTierSummary:@"Fast"
+                                   accuracySummary:@"~77% (Fair)"
+                                    accuracyDetail:@"Moonshine Tiny 26M INT8 ONNX • 6.46% WER (FLEURS) • Korean • 2.4× RT measured, 23.3% mean WER (6 clips)"],
+            [[ASRModelDescriptor alloc] initWithID:@"moonshine-tiny-fr"
+                                       displayName:@"Moonshine Tiny French"
+                                        engineKind:ASREngineKindMoonshine
+                                      languageCode:@"fr"
+                                   languageSummary:@"French"
+                                   remoteURLString:@"https://huggingface.co/onnx-community/moonshine-tiny-fr-ONNX/resolve/main"
+                                     localFilename:@"moonshine-tiny-fr"
+                                         isGzipped:NO
+                                         sizeBytes:31755553
+                           estimatedRealtimeFactor:3.2
+                                  speedTierSummary:@"Fast"
+                                   accuracySummary:@"~76% (Fair)"
+                                    accuracyDetail:@"Moonshine Tiny 26M INT8 ONNX • French • 3.2× RT measured, 24.5% mean WER (6 clips)"],
+            [[ASRModelDescriptor alloc] initWithID:@"moonshine-tiny-vi"
+                                       displayName:@"Moonshine Tiny Vietnamese"
+                                        engineKind:ASREngineKindMoonshine
+                                      languageCode:@"vi"
+                                   languageSummary:@"Vietnamese"
+                                   remoteURLString:@"https://huggingface.co/onnx-community/moonshine-tiny-vi-ONNX/resolve/main"
+                                     localFilename:@"moonshine-tiny-vi"
+                                         isGzipped:NO
+                                         sizeBytes:41490995
+                           estimatedRealtimeFactor:2.6
+                                  speedTierSummary:@"Fast"
+                                   accuracySummary:@"~90% (Good)"
+                                    accuracyDetail:@"Moonshine Tiny 26M INT8 ONNX • 9.4% WER • Vietnamese • 2.6× RT measured, 7.4% mean WER (6 clips)"],
+            [[ASRModelDescriptor alloc] initWithID:@"moonshine-tiny-uk"
+                                       displayName:@"Moonshine Tiny Ukrainian"
+                                        engineKind:ASREngineKindMoonshine
+                                      languageCode:@"uk"
+                                   languageSummary:@"Ukrainian"
+                                   remoteURLString:@"https://huggingface.co/onnx-community/moonshine-tiny-uk-ONNX/resolve/main"
+                                     localFilename:@"moonshine-tiny-uk"
+                                         isGzipped:NO
+                                         sizeBytes:41490994
+                           estimatedRealtimeFactor:3.2
+                                  speedTierSummary:@"Fast"
+                                   accuracySummary:@"~90% (Good)"
+                                    accuracyDetail:@"Moonshine Tiny 26M INT8 ONNX • 14.55% WER (FLEURS) • Ukrainian • 3.2× RT measured, 7.5% mean WER (6 clips)"],
+            [[ASRModelDescriptor alloc] initWithID:@"moonshine-base-ja"
+                                       displayName:@"Moonshine Base Japanese"
+                                        engineKind:ASREngineKindMoonshine
+                                      languageCode:@"ja"
+                                   languageSummary:@"Japanese"
+                                   remoteURLString:@"https://huggingface.co/onnx-community/moonshine-base-ja-ONNX/resolve/main"
+                                     localFilename:@"moonshine-base-ja"
+                                         isGzipped:NO
+                                         sizeBytes:66655411
+                           estimatedRealtimeFactor:1.4
+                                  speedTierSummary:@"Moderate"
+                                   accuracySummary:@"~85% (Fair)"
+                                    accuracyDetail:@"Moonshine Base 58M INT8 ONNX • Japanese • 1.4× RT measured, 14.7% mean CER (6 clips)"],
+            [[ASRModelDescriptor alloc] initWithID:@"moonshine-base-zh"
+                                       displayName:@"Moonshine Base Mandarin"
+                                        engineKind:ASREngineKindMoonshine
+                                      languageCode:@"zh"
+                                   languageSummary:@"Mandarin"
+                                   remoteURLString:@"https://huggingface.co/onnx-community/moonshine-base-zh-ONNX/resolve/main"
+                                     localFilename:@"moonshine-base-zh"
+                                         isGzipped:NO
+                                         sizeBytes:66655411
+                           estimatedRealtimeFactor:1.5
+                                  speedTierSummary:@"Moderate"
+                                   accuracySummary:@"~94% (Good)"
+                                    accuracyDetail:@"Moonshine Base 58M INT8 ONNX • Mandarin • 1.5× RT measured, 0.0% mean CER (6 clips)"],
+            [[ASRModelDescriptor alloc] initWithID:@"moonshine-base-ko"
+                                       displayName:@"Moonshine Base Korean"
+                                        engineKind:ASREngineKindMoonshine
+                                      languageCode:@"ko"
+                                   languageSummary:@"Korean"
+                                   remoteURLString:@"https://huggingface.co/onnx-community/moonshine-base-ko-ONNX/resolve/main"
+                                     localFilename:@"moonshine-base-ko"
+                                         isGzipped:NO
+                                         sizeBytes:66655410
+                           estimatedRealtimeFactor:1.2
+                                  speedTierSummary:@"Moderate"
+                                   accuracySummary:@"~83% (Fair)"
+                                    accuracyDetail:@"Moonshine Base 58M INT8 ONNX • Korean • 1.2× RT measured, 16.7% mean WER (6 clips)"],
+            [[ASRModelDescriptor alloc] initWithID:@"moonshine-base-uk"
+                                       displayName:@"Moonshine Base Ukrainian"
+                                        engineKind:ASREngineKindMoonshine
+                                      languageCode:@"uk"
+                                   languageSummary:@"Ukrainian"
+                                   remoteURLString:@"https://huggingface.co/onnx-community/moonshine-base-uk-ONNX/resolve/main"
+                                     localFilename:@"moonshine-base-uk"
+                                         isGzipped:NO
+                                         sizeBytes:80548918
+                           estimatedRealtimeFactor:1.5
+                                  speedTierSummary:@"Moderate"
+                                   accuracySummary:@"~86% (Fair)"
+                                    accuracyDetail:@"Moonshine Base 58M INT8 ONNX • Ukrainian • 1.5× RT measured, 10.3% mean WER (6 clips)"],
 
             [[ASRModelDescriptor alloc] initWithID:@"shruti-hi"
                                        displayName:@"Shruti Hindi"
@@ -240,6 +397,80 @@
         ];
     });
     return models;
+}
+
++ (NSArray<NSString *> *)availableLanguageCodes {
+    NSMutableSet<NSString *> *codes = [NSMutableSet set];
+    for (ASRModelDescriptor *m in self.allModels) {
+        if (m.languageCode.length > 0) [codes addObject:m.languageCode];
+    }
+    NSArray<NSString *> *sorted = [codes.allObjects sortedArrayUsingComparator:^NSComparisonResult(NSString *a, NSString *b) {
+        return [[self displayNameForLanguageFilter:a] compare:[self displayNameForLanguageFilter:b]];
+    }];
+    NSMutableArray<NSString *> *out = [NSMutableArray arrayWithObject:@"all"];
+    [out addObjectsFromArray:sorted];
+    return out;
+}
+
++ (NSString *)displayNameForLanguageFilter:(NSString *)languageCode {
+    if (!languageCode.length || [languageCode isEqualToString:@"all"]) return @"All languages";
+    NSDictionary<NSString *, NSString *> *names = @{
+        @"en": @"English", @"es": @"Spanish", @"fr": @"French", @"de": @"German",
+        @"it": @"Italian", @"pt": @"Portuguese", @"hi": @"Hindi", @"ja": @"Japanese",
+        @"ko": @"Korean", @"zh": @"Mandarin", @"ar": @"Arabic", @"vi": @"Vietnamese",
+        @"uk": @"Ukrainian", @"ru": @"Russian", @"mr": @"Marathi", @"ur": @"Urdu",
+    };
+    return names[languageCode] ?: languageCode.uppercaseString;
+}
+
++ (NSArray<ASRModelDescriptor *> *)modelsInLanguageFilter:(NSString *)languageCode {
+    if (!languageCode.length || [languageCode isEqualToString:@"all"]) return self.allModels;
+    NSString *needle = languageCode.lowercaseString;
+    NSMutableArray<ASRModelDescriptor *> *matches = [NSMutableArray array];
+    for (ASRModelDescriptor *m in self.allModels) {
+        if ([m.languageCode.lowercaseString isEqualToString:needle]) {
+            [matches addObject:m];
+            continue;
+        }
+        // Multi-language checkpoints list their languages in the summary
+        // ("EN, ES, IT, PT"); a token match lets the filter find them.
+        NSArray<NSString *> *tokens = [m.languageSummary componentsSeparatedByCharactersInSet:
+                                       [NSCharacterSet characterSetWithCharactersInString:@",/ "]];
+        for (NSString *t in tokens) {
+            if (t.length && [t.lowercaseString isEqualToString:needle]) {
+                [matches addObject:m];
+                break;
+            }
+        }
+    }
+    return matches;
+}
+
++ (double)numericAccuracyForModel:(ASRModelDescriptor *)model {
+    // accuracySummary is either a percentage ("~95.5% (High)", "~91-92% (Good)")
+    // or a qualitative grade ("Good (Hindi)"). Numeric first, grade word as a
+    // fallback, so every model still orders against the others.
+    NSString *s = model.accuracySummary ?: @"";
+    NSRegularExpression *re = [NSRegularExpression regularExpressionWithPattern:@"(\\d+(?:\\.\\d+)?)\\s*(?:[-\u2013]\\s*(\\d+(?:\\.\\d+)?))?"
+                                                                        options:0
+                                                                          error:nil];
+    NSTextCheckingResult *m = [re firstMatchInString:s options:0 range:NSMakeRange(0, s.length)];
+    if (m) {
+        double lo = [[s substringWithRange:[m rangeAtIndex:1]] doubleValue];
+        NSRange hiRange = [m rangeAtIndex:2];
+        if (hiRange.location != NSNotFound) {
+            double hi = [[s substringWithRange:hiRange] doubleValue];
+            if (hi > lo) return (lo + hi) / 2.0;
+        }
+        return lo;
+    }
+    NSString *lower = s.lowercaseString;
+    if ([lower containsString:@"highest"]) return 96.8;
+    if ([lower containsString:@"very high"]) return 96.5;
+    if ([lower containsString:@"high"]) return 95.7;
+    if ([lower containsString:@"good"]) return 94.0;
+    if ([lower containsString:@"fair"]) return 80.0;
+    return 0.0;
 }
 
 + (nullable ASRModelDescriptor *)modelWithID:(NSString *)modelID {

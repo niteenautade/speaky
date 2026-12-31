@@ -71,6 +71,8 @@ pub fn iter_fields<'a>(buf: &'a [u8]) -> Vec<(u32, u32, &'a [u8], u64)> {
 pub struct ParsedOnnxGraph {
     pub inits: HashMap<String, RawTensor>,
     pub matmul_nodes: Vec<(String, String)>,
+    /// (op, node name, input tensor names) for every node in the main graph.
+    pub node_io: Vec<(String, String, Vec<String>)>,
 }
 
 fn collect_matmul_nodes<'a>(graph_bytes: &'a [u8], out: &mut Vec<(String, String)>) {
@@ -193,8 +195,9 @@ pub fn parse_onnx(path: &Path) -> Result<ParsedOnnxGraph, String> {
 
     let mut matmul_nodes = Vec::new();
     collect_matmul_nodes(graph, &mut matmul_nodes);
+    let node_io = collect_node_io(graph);
 
-    Ok(ParsedOnnxGraph { inits, matmul_nodes })
+    Ok(ParsedOnnxGraph { inits, matmul_nodes, node_io })
 }
 
 pub struct QLinear {
@@ -341,6 +344,30 @@ pub fn find_tensor_by_suffix<'a>(
         }
     }
     None
+}
+
+fn collect_node_io(graph_bytes: &[u8]) -> Vec<(String, String, Vec<String>)> {
+    let mut out = Vec::new();
+    for (fn_num, wt, bytes, _) in iter_fields(graph_bytes) {
+        if fn_num != 1 || wt != 2 {
+            continue;
+        }
+        let mut op = String::new();
+        let mut name = String::new();
+        let mut ins = Vec::new();
+        for (nfn, _nwt, nv, _) in iter_fields(bytes) {
+            match nfn {
+                1 => ins.push(String::from_utf8_lossy(nv).into_owned()),
+                3 => name = String::from_utf8_lossy(nv).into_owned(),
+                4 => op = String::from_utf8_lossy(nv).into_owned(),
+                _ => {}
+            }
+        }
+        if !op.is_empty() {
+            out.push((op, name, ins));
+        }
+    }
+    out
 }
 
 pub fn find_node_weight<'a>(nodes: &'a [(String, String)], contains: &str) -> Option<&'a str> {

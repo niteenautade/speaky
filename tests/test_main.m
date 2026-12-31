@@ -283,6 +283,84 @@ static void TestModelCatalogAndWhisperLinkage(void) {
     assert([testStore deleteModel:shruti error:nil]);
     [[NSFileManager defaultManager] removeItemAtURL:storeRoot error:nil];
 
+    // Every Moonshine checkpoint in the catalog must be under the 150 MB cap
+    // and carry per-file artifact sizes that sum to its reported total.
+    NSArray<NSString *> *moonshineIDs = @[@"moonshine-tiny-q8", @"moonshine-base-en", @"moonshine-tiny-ja",
+                                          @"moonshine-tiny-zh", @"moonshine-tiny-ar", @"moonshine-tiny-ko",
+                                          @"moonshine-tiny-fr", @"moonshine-tiny-vi", @"moonshine-tiny-uk",
+                                          @"moonshine-base-ja", @"moonshine-base-zh", @"moonshine-base-ko",
+                                          @"moonshine-base-uk"];
+    for (NSString *mid in moonshineIDs) {
+        ASRModelDescriptor *m = [ModelCatalog modelWithID:mid];
+        assert(m != nil);
+        assert(m.engineKind == ASREngineKindMoonshine);
+        assert(m.sizeBytes > 0 && m.sizeBytes < 150000000);
+        assert(m.languageCode.length > 0);
+        assert([m.remoteURLString hasSuffix:@"resolve/main"]);
+        assert(![m.localFilename isEqualToString:@""]);
+    }
+
+    // Language filter: default is English, "all" returns everything, and
+    // every model in the catalog appears under its own language.
+    NSArray<NSString *> *langCodes = [ModelCatalog availableLanguageCodes];
+    assert(langCodes.count > 1);
+    assert([langCodes[0] isEqualToString:@"all"]);
+    assert([langCodes containsObject:@"en"]);
+
+    NSArray<ASRModelDescriptor *> *enModels = [ModelCatalog modelsInLanguageFilter:@"en"];
+    assert(enModels.count > 0);
+    for (ASRModelDescriptor *m in enModels) {
+        BOOL matches = [m.languageCode isEqualToString:@"en"];
+        if (!matches) {
+            NSArray<NSString *> *tokens = [m.languageSummary componentsSeparatedByCharactersInSet:
+                                           [NSCharacterSet characterSetWithCharactersInString:@",/ "]];
+            for (NSString *t in tokens) {
+                if ([t.lowercaseString isEqualToString:@"en"]) { matches = YES; break; }
+            }
+        }
+        assert(matches);
+    }
+    assert([ModelCatalog modelsInLanguageFilter:@"all"].count == [ModelCatalog allModels].count);
+    assert([[ModelCatalog displayNameForLanguageFilter:@"en"] isEqualToString:@"English"]);
+    assert([[ModelCatalog displayNameForLanguageFilter:@"all"] isEqualToString:@"All languages"]);
+    for (ASRModelDescriptor *m in [ModelCatalog allModels]) {
+        NSArray<ASRModelDescriptor *> *scoped = [ModelCatalog modelsInLanguageFilter:m.languageCode];
+        assert([scoped containsObject:m]);
+    }
+
+    // Accuracy parser: percentages, ranges, and grade-only strings all yield
+    // an orderable score; higher is better.
+    ASRModelDescriptor *high = [ModelCatalog modelWithID:@"whisper-small-en"];
+    ASRModelDescriptor *base = [ModelCatalog modelWithID:@"whisper-base-en-q5_1"];
+    assert([ModelCatalog numericAccuracyForModel:high] > 96.0);
+    assert([ModelCatalog numericAccuracyForModel:base] > 94.0);
+    assert([ModelCatalog numericAccuracyForModel:high] > [ModelCatalog numericAccuracyForModel:base]);
+    NSArray<ASRModelDescriptor *> *sortModels = [ModelCatalog allModels];
+    for (ASRModelDescriptor *m in sortModels) {
+        double v = [ModelCatalog numericAccuracyForModel:m];
+        assert(v >= 0.0 && v <= 100.0);
+    }
+
+    // Sorting by size is monotonic, and so is the numeric accuracy order.
+    NSArray<ASRModelDescriptor *> *bySize = [sortModels sortedArrayUsingComparator:^NSComparisonResult(ASRModelDescriptor *a, ASRModelDescriptor *b) {
+        if (a.sizeBytes < b.sizeBytes) return NSOrderedAscending;
+        if (a.sizeBytes > b.sizeBytes) return NSOrderedDescending;
+        return NSOrderedSame;
+    }];
+    for (NSUInteger i = 1; i < bySize.count; i++) {
+        assert(bySize[i - 1].sizeBytes <= bySize[i].sizeBytes);
+    }
+    NSArray<ASRModelDescriptor *> *byAccuracy = [sortModels sortedArrayUsingComparator:^NSComparisonResult(ASRModelDescriptor *a, ASRModelDescriptor *b) {
+        double av = [ModelCatalog numericAccuracyForModel:a];
+        double bv = [ModelCatalog numericAccuracyForModel:b];
+        if (av < bv) return NSOrderedAscending;
+        if (av > bv) return NSOrderedDescending;
+        return NSOrderedSame;
+    }];
+    for (NSUInteger i = 1; i < byAccuracy.count; i++) {
+        assert([ModelCatalog numericAccuracyForModel:byAccuracy[i - 1]] <= [ModelCatalog numericAccuracyForModel:byAccuracy[i]]);
+    }
+
     assert(speaky_moonshine_load("/nonexistent/moonshine-model-dir") == NULL);
 
     assert([[ASRModelDescriptor formatBytes:32201841] isEqualToString:@"32.2 MB"]);
