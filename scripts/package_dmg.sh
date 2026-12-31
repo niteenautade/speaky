@@ -2,12 +2,17 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-VERSION="1.0.0"
+VERSION="${VERSION:-1.0.0}"
+UNIVERSAL="${UNIVERSAL:-0}"
+if [ "${1:-}" = "--universal" ]; then
+  UNIVERSAL=1
+fi
+
 APP_SRC="$ROOT_DIR/build/Speaky.app"
 STAGING_DIR="$ROOT_DIR/build/dmg-staging"
 DMG_PATH="$ROOT_DIR/build/Speaky-$VERSION.dmg"
 
-"$ROOT_DIR/scripts/build.sh"
+UNIVERSAL="$UNIVERSAL" VERSION="$VERSION" "$ROOT_DIR/scripts/build.sh"
 
 echo "==> Creating drag-and-drop installer $DMG_PATH..."
 rm -rf "$STAGING_DIR" "$DMG_PATH"

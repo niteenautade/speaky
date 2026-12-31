@@ -1,0 +1,61 @@
+name: Release macOS DMG
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v1.0.0)'
+        required: true
+        default: 'v1.0.0'
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Determine release version
+        id: meta
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ github.event.inputs.tag }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          VERSION="${TAG#v}"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Install Rust targets (Intel + Apple Silicon)
+        run: |
+          rustup target add x86_64-apple-darwin aarch64-apple-darwin
+
+      - name: Run unit tests
+        run: |
+          make test
+
+      - name: Build universal Speaky.app and DMG (macOS 11.0+, Intel + Apple Silicon)
+        run: |
+          chmod +x scripts/*.sh
+          UNIVERSAL=1 VERSION="${{ steps.meta.outputs.version }}" MIN_MACOS=11.0 ./scripts/package_dmg.sh
+          lipo -info build/Speaky.app/Contents/MacOS/Speaky
+          cd build
+          shasum -a 256 "Speaky-${{ steps.meta.outputs.version }}.dmg" > "Speaky-${{ steps.meta.outputs.version }}.dmg.sha256"
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: Speaky ${{ steps.meta.outputs.tag }}
+          generate_release_notes: true
+          files: |
+            build/Speaky-${{ steps.meta.outputs.version }}.dmg
+            build/Speaky-${{ steps.meta.outputs.version }}.dmg.sha256

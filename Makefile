@@ -1,20 +1,49 @@
+ARCH ?= $(shell uname -m)
+HOST_ARCH := $(shell uname -m)
+MIN_MACOS ?= 11.0
+
+ifeq ($(ARCH),arm64)
+  RUST_TARGET := aarch64-apple-darwin
+else
+  RUST_TARGET := x86_64-apple-darwin
+endif
+
 CC := clang
 CXX := clang++
-OBJC_FLAGS := -fobjc-arc -O2 -Wall -Wextra -Wno-unused-parameter -mmacosx-version-min=14.0
+ARCH_FLAGS := -arch $(ARCH) -mmacosx-version-min=$(MIN_MACOS)
+OBJC_FLAGS := -fobjc-arc -O2 -Wall -Wextra -Wno-unused-parameter $(ARCH_FLAGS)
 OBJCXX_FLAGS := $(OBJC_FLAGS) -std=c++17
 INCLUDES := -Isrc -Ivendor/tinyasr/include -Ivendor/whisper.cpp/include -Ivendor/whisper.cpp/ggml/include
-LDFLAGS := -Lvendor/tinyasr/target/release -ltinyasr \
-	-Lvendor/whisper.cpp/build-static -lwhisper \
-	-lc++ -lz \
+
+# Reuse default target/release/libtinyasr.a on native host if already built,
+# otherwise build per-target so universal x86_64 + arm64 builds stay clean.
+NATIVE_TINYASR := vendor/tinyasr/target/release/libtinyasr.a
+TARGET_TINYASR := vendor/tinyasr/target/$(RUST_TARGET)/release/libtinyasr.a
+ifeq ($(ARCH),$(HOST_ARCH))
+  ifneq ($(wildcard $(NATIVE_TINYASR)),)
+    TINYASR_LIB := $(NATIVE_TINYASR)
+    TINYASR_DIR := vendor/tinyasr/target/release
+  else
+    TINYASR_LIB := $(TARGET_TINYASR)
+    TINYASR_DIR := vendor/tinyasr/target/$(RUST_TARGET)/release
+  endif
+else
+  TINYASR_LIB := $(TARGET_TINYASR)
+  TINYASR_DIR := vendor/tinyasr/target/$(RUST_TARGET)/release
+endif
+
+WHISPER_LIB := vendor/whisper.cpp/build-static/libwhisper-$(ARCH).a
+
+LDFLAGS := $(ARCH_FLAGS) -L$(TINYASR_DIR) -ltinyasr \
+	-Lvendor/whisper.cpp/build-static -lwhisper-$(ARCH) \
+	-lz \
 	-framework Accelerate -framework AppKit -framework AVFoundation -framework AudioToolbox \
 	-framework CoreGraphics -framework ApplicationServices -framework Carbon -framework QuartzCore \
 	-framework ServiceManagement \
 	-Wl,-dead_strip
 
 BUILD_DIR := build
-OBJ_DIR := $(BUILD_DIR)/obj
-TINYASR_LIB := vendor/tinyasr/target/release/libtinyasr.a
-WHISPER_LIB := vendor/whisper.cpp/build-static/libwhisper.a
+OBJ_DIR := $(BUILD_DIR)/obj-$(ARCH)
 
 CORE_SRCS := \
 	src/AppLogger.m \
@@ -54,11 +83,14 @@ tinyasr: $(TINYASR_LIB)
 
 whisper: $(WHISPER_LIB)
 
-$(TINYASR_LIB):
+$(TARGET_TINYASR):
+	cd vendor/tinyasr && cargo build --release --features c-api --target $(RUST_TARGET)
+
+$(NATIVE_TINYASR):
 	cd vendor/tinyasr && cargo build --release --features c-api
 
 $(WHISPER_LIB):
-	./scripts/build_whisper.sh
+	MIN_MACOS=$(MIN_MACOS) ./scripts/build_whisper.sh $(ARCH)
 
 $(OBJ_DIR)/%.o: src/%.m
 	@mkdir -p $(OBJ_DIR)
@@ -68,23 +100,23 @@ $(OBJ_DIR)/%.mm.o: src/%.mm
 	@mkdir -p $(OBJ_DIR)
 	$(CXX) $(OBJCXX_FLAGS) $(INCLUDES) -c $< -o $@
 
-$(BUILD_DIR)/Speaky: $(TINYASR_LIB) $(WHISPER_LIB) $(APP_OBJS)
+$(BUILD_DIR)/Speaky-$(ARCH): $(TINYASR_LIB) $(WHISPER_LIB) $(APP_OBJS)
 	@mkdir -p $(BUILD_DIR)
 	$(CXX) $(OBJC_FLAGS) $(APP_OBJS) $(LDFLAGS) -o $@
 	strip -x $@
 
-app: $(BUILD_DIR)/Speaky
+app: $(BUILD_DIR)/Speaky-$(ARCH)
+
+test: $(TINYASR_LIB) $(WHISPER_LIB) $(CORE_OBJS) tests/test_main.m
+	@mkdir -p $(BUILD_DIR)
+	$(CXX) $(OBJC_FLAGS) $(INCLUDES) $(CORE_OBJS) tests/test_main.m $(LDFLAGS) -o $(BUILD_DIR)/test_runner
+	$(BUILD_DIR)/test_runner
 
 install:
 	./scripts/install.sh
 
 dmg:
 	./scripts/package_dmg.sh
-
-test: $(TINYASR_LIB) $(WHISPER_LIB) $(CORE_OBJS) tests/test_main.m
-	@mkdir -p $(BUILD_DIR)
-	$(CXX) $(OBJC_FLAGS) $(INCLUDES) $(CORE_OBJS) tests/test_main.m $(LDFLAGS) -o $(BUILD_DIR)/test_runner
-	$(BUILD_DIR)/test_runner
 
 clean:
 	rm -rf $(BUILD_DIR)

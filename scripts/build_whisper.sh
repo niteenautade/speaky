@@ -3,10 +3,13 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 WHISPER_DIR="$ROOT_DIR/vendor/whisper.cpp"
+ARCH="${1:-$(uname -m)}"
+MIN_MACOS="${MIN_MACOS:-11.0}"
+
 OUT_DIR="$WHISPER_DIR/build-static"
-OBJ_DIR="$OUT_DIR/obj"
+OBJ_DIR="$OUT_DIR/obj-$ARCH"
 GEN_DIR="$OUT_DIR/gen"
-LIB_PATH="$OUT_DIR/libwhisper.a"
+LIB_PATH="$OUT_DIR/libwhisper-$ARCH.a"
 
 if [ -f "$LIB_PATH" ]; then
   echo "Using cached $LIB_PATH"
@@ -24,11 +27,11 @@ cat > "$GEN_DIR/ggml-version.h" << 'EOF'
 #define GGML_VERSION_PATCH (0)
 EOF
 
+# Note: Omit ACCELERATE_NEW_LAPACK so Accelerate binds _cblas_sgemm,
+# which is available on macOS 11.0+ through macOS 15+.
 COMMON_DEFS=(
   -DGGML_USE_CPU
   -DGGML_USE_ACCELERATE
-  -DACCELERATE_NEW_LAPACK
-  -DACCELERATE_LAPACK_ILP64
   -DGGML_USE_LLAMAFILE
   -DGGML_SCHED_MAX_COPIES=4
   -D_XOPEN_SOURCE=600
@@ -36,7 +39,26 @@ COMMON_DEFS=(
   -DWHISPER_VERSION=\"1.8.0\"
 )
 
-ARCH_FLAGS=(-mavx -mavx2 -mfma -mf16c -mfxsr)
+if [ "$ARCH" = "x86_64" ]; then
+  # -mavx covers all 64-bit Intel Macs from 2011+ safely without SIGILL.
+  ARCH_FLAGS=(-arch x86_64 -mavx -mf16c -mfxsr)
+  ARCH_C_SRC="$WHISPER_DIR/ggml/src/ggml-cpu/arch/x86/quants.c"
+  ARCH_CXX_SRCS=(
+    "$WHISPER_DIR/ggml/src/ggml-cpu/arch/x86/repack.cpp"
+    "$WHISPER_DIR/ggml/src/ggml-cpu/arch/x86/cpu-feats.cpp"
+  )
+elif [ "$ARCH" = "arm64" ]; then
+  ARCH_FLAGS=(-arch arm64)
+  ARCH_C_SRC="$WHISPER_DIR/ggml/src/ggml-cpu/arch/arm/quants.c"
+  ARCH_CXX_SRCS=(
+    "$WHISPER_DIR/ggml/src/ggml-cpu/arch/arm/repack.cpp"
+    "$WHISPER_DIR/ggml/src/ggml-cpu/arch/arm/cpu-feats.cpp"
+  )
+else
+  echo "Unsupported architecture: $ARCH" >&2
+  exit 1
+fi
+
 INC_FLAGS=(
   "-I$GEN_DIR"
   "-I$WHISPER_DIR/include"
@@ -46,8 +68,8 @@ INC_FLAGS=(
   "-I$WHISPER_DIR/ggml/src/ggml-cpu"
 )
 
-C_FLAGS=(-O3 -std=c11 -mmacosx-version-min=14.0 -DNDEBUG -fPIC "${COMMON_DEFS[@]}" "${ARCH_FLAGS[@]}" "${INC_FLAGS[@]}")
-CXX_FLAGS=(-O3 -std=c++17 -mmacosx-version-min=14.0 -DNDEBUG -fPIC "${COMMON_DEFS[@]}" "${ARCH_FLAGS[@]}" "${INC_FLAGS[@]}")
+C_FLAGS=(-O3 -std=c11 "-mmacosx-version-min=$MIN_MACOS" -DNDEBUG -fPIC "${COMMON_DEFS[@]}" "${ARCH_FLAGS[@]}" "${INC_FLAGS[@]}")
+CXX_FLAGS=(-O3 -std=c++17 "-mmacosx-version-min=$MIN_MACOS" -DNDEBUG -fPIC "${COMMON_DEFS[@]}" "${ARCH_FLAGS[@]}" "${INC_FLAGS[@]}")
 
 C_SRCS=(
   "$WHISPER_DIR/ggml/src/ggml.c"
@@ -55,7 +77,7 @@ C_SRCS=(
   "$WHISPER_DIR/ggml/src/ggml-quants.c"
   "$WHISPER_DIR/ggml/src/ggml-cpu/ggml-cpu.c"
   "$WHISPER_DIR/ggml/src/ggml-cpu/quants.c"
-  "$WHISPER_DIR/ggml/src/ggml-cpu/arch/x86/quants.c"
+  "$ARCH_C_SRC"
 )
 
 CXX_SRCS=(
@@ -80,15 +102,15 @@ CXX_SRCS=(
   "$WHISPER_DIR/ggml/src/ggml-cpu/tiled/tiled.cpp"
   "$WHISPER_DIR/ggml/src/ggml-cpu/tiled/tiled-kernel.cpp"
   "$WHISPER_DIR/ggml/src/ggml-cpu/llamafile/sgemm.cpp"
-  "$WHISPER_DIR/ggml/src/ggml-cpu/arch/x86/repack.cpp"
-  "$WHISPER_DIR/ggml/src/ggml-cpu/arch/x86/cpu-feats.cpp"
+  "${ARCH_CXX_SRCS[@]}"
   "$WHISPER_DIR/src/aneforge/whisper-aneforge.cpp"
   "$WHISPER_DIR/src/whisper.cpp"
 )
 
-echo "==> Compiling whisper.cpp + ggml static library..."
+echo "==> Compiling whisper.cpp + ggml ($ARCH, macOS $MIN_MACOS+)..."
 OBJS=()
 PIDS=()
+JOBS="$(sysctl -n hw.ncpu 2>/dev/null || echo 4)"
 
 for src in "${C_SRCS[@]}"; do
   base="$(echo "$src" | sed "s|$WHISPER_DIR/||; s|/|_|g; s|\.c$|.c.o|")"
@@ -97,7 +119,7 @@ for src in "${C_SRCS[@]}"; do
   if [ ! -f "$obj" ]; then
     clang "${C_FLAGS[@]}" -c "$src" -o "$obj" &
     PIDS+=($!)
-    if [ "${#PIDS[@]}" -ge 4 ]; then
+    if [ "${#PIDS[@]}" -ge "$JOBS" ]; then
       wait "${PIDS[0]}"
       PIDS=("${PIDS[@]:1}")
     fi
@@ -111,7 +133,7 @@ for src in "${CXX_SRCS[@]}"; do
   if [ ! -f "$obj" ]; then
     clang++ "${CXX_FLAGS[@]}" -c "$src" -o "$obj" &
     PIDS+=($!)
-    if [ "${#PIDS[@]}" -ge 4 ]; then
+    if [ "${#PIDS[@]}" -ge "$JOBS" ]; then
       wait "${PIDS[0]}"
       PIDS=("${PIDS[@]:1}")
     fi

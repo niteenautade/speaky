@@ -219,8 +219,17 @@
     [_micMenu addItem:defaultItem];
     [_micMenu addItem:[NSMenuItem separatorItem]];
 
+    NSArray<AVCaptureDeviceType> *types;
+    if (@available(macOS 14.0, *)) {
+        types = @[AVCaptureDeviceTypeMicrophone];
+    } else {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+        types = @[AVCaptureDeviceTypeBuiltInMicrophone, AVCaptureDeviceTypeExternalUnknown];
+#pragma clang diagnostic pop
+    }
     AVCaptureDeviceDiscoverySession *session = [AVCaptureDeviceDiscoverySession
-        discoverySessionWithDeviceTypes:@[AVCaptureDeviceTypeMicrophone]
+        discoverySessionWithDeviceTypes:types
                               mediaType:AVMediaTypeAudio
                                position:AVCaptureDevicePositionUnspecified];
     for (AVCaptureDevice *dev in session.devices) {

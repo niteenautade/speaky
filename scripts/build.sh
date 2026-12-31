@@ -3,6 +3,13 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APP_NAME="Speaky"
+VERSION="${VERSION:-1.0.0}"
+MIN_MACOS="${MIN_MACOS:-11.0}"
+UNIVERSAL="${UNIVERSAL:-0}"
+if [ "${1:-}" = "--universal" ]; then
+  UNIVERSAL=1
+fi
+
 APP_DIR="$ROOT_DIR/build/$APP_NAME.app"
 CONTENTS_DIR="$APP_DIR/Contents"
 MACOS_DIR="$CONTENTS_DIR/MacOS"
@@ -10,8 +17,17 @@ RESOURCES_DIR="$CONTENTS_DIR/Resources"
 
 cd "$ROOT_DIR"
 
-echo "==> [1/2] Building native binary (cached libtinyasr.a + libwhisper.a + clang)..."
-make -j4 app
+if [ "$UNIVERSAL" = "1" ]; then
+  echo "==> [1/2] Building universal (x86_64 + arm64) binary for macOS $MIN_MACOS+..."
+  make -j4 ARCH=x86_64 MIN_MACOS="$MIN_MACOS" app
+  make -j4 ARCH=arm64  MIN_MACOS="$MIN_MACOS" app
+  lipo -create "$ROOT_DIR/build/Speaky-x86_64" "$ROOT_DIR/build/Speaky-arm64" -output "$ROOT_DIR/build/Speaky"
+else
+  HOST_ARCH="$(uname -m)"
+  echo "==> [1/2] Building native ($HOST_ARCH) binary for macOS $MIN_MACOS+..."
+  make -j4 ARCH="$HOST_ARCH" MIN_MACOS="$MIN_MACOS" app
+  cp "$ROOT_DIR/build/Speaky-$HOST_ARCH" "$ROOT_DIR/build/Speaky"
+fi
 
 echo "==> [2/2] Packaging $APP_DIR..."
 rm -rf "$APP_DIR" "$ROOT_DIR/build/TinyASR Handy.app"
@@ -21,7 +37,7 @@ if [ -f "$ROOT_DIR/assets/AppIcon.icns" ]; then
   cp "$ROOT_DIR/assets/AppIcon.icns" "$RESOURCES_DIR/AppIcon.icns"
 fi
 
-cat > "$CONTENTS_DIR/Info.plist" << 'EOF'
+cat > "$CONTENTS_DIR/Info.plist" << EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -43,11 +59,11 @@ cat > "$CONTENTS_DIR/Info.plist" << 'EOF'
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
-  <string>1.0.0</string>
+  <string>$VERSION</string>
   <key>CFBundleVersion</key>
   <string>1</string>
   <key>LSMinimumSystemVersion</key>
-  <string>14.0</string>
+  <string>$MIN_MACOS</string>
   <key>LSUIElement</key>
   <true/>
   <key>NSMicrophoneUsageDescription</key>

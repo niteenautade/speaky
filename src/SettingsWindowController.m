@@ -553,8 +553,17 @@
     [_micPopup addItemWithTitle:@"System Default"];
     _micPopup.lastItem.representedObject = @"";
 
+    NSArray<AVCaptureDeviceType> *types;
+    if (@available(macOS 14.0, *)) {
+        types = @[AVCaptureDeviceTypeMicrophone];
+    } else {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+        types = @[AVCaptureDeviceTypeBuiltInMicrophone, AVCaptureDeviceTypeExternalUnknown];
+#pragma clang diagnostic pop
+    }
     AVCaptureDeviceDiscoverySession *session = [AVCaptureDeviceDiscoverySession
-        discoverySessionWithDeviceTypes:@[AVCaptureDeviceTypeMicrophone]
+        discoverySessionWithDeviceTypes:types
                               mediaType:AVMediaTypeAudio
                                position:AVCaptureDevicePositionUnspecified];
     for (AVCaptureDevice *dev in session.devices) {
@@ -570,8 +579,13 @@
     _beamControl.selectedSegment = (_settings.beamWidth <= 1) ? 1 : 0;
     _hudCheckbox.state = _settings.showFloatingHUD ? NSControlStateValueOn : NSControlStateValueOff;
     _soundCheckbox.state = _settings.playFeedbackSounds ? NSControlStateValueOn : NSControlStateValueOff;
-    _loginItemCheckbox.state = ([SMAppService mainAppService].status == SMAppServiceStatusEnabled)
-        ? NSControlStateValueOn : NSControlStateValueOff;
+    if (@available(macOS 13.0, *)) {
+        _loginItemCheckbox.hidden = NO;
+        _loginItemCheckbox.state = ([SMAppService mainAppService].status == SMAppServiceStatusEnabled)
+            ? NSControlStateValueOn : NSControlStateValueOff;
+    } else {
+        _loginItemCheckbox.hidden = YES;
+    }
 
     NSString *uid = _settings.preferredInputDeviceUID;
     NSInteger matched = 0;
@@ -646,13 +660,15 @@
 }
 
 - (void)loginItemToggled:(NSButton *)sender {
-    SMAppService *service = [SMAppService mainAppService];
-    NSError *err = nil;
-    BOOL ok = (sender.state == NSControlStateValueOn)
-        ? [service registerAndReturnError:&err]
-        : [service unregisterAndReturnError:&err];
-    if (!ok) {
-        sender.state = (service.status == SMAppServiceStatusEnabled) ? NSControlStateValueOn : NSControlStateValueOff;
+    if (@available(macOS 13.0, *)) {
+        SMAppService *service = [SMAppService mainAppService];
+        NSError *err = nil;
+        BOOL ok = (sender.state == NSControlStateValueOn)
+            ? [service registerAndReturnError:&err]
+            : [service unregisterAndReturnError:&err];
+        if (!ok) {
+            sender.state = (service.status == SMAppServiceStatusEnabled) ? NSControlStateValueOn : NSControlStateValueOff;
+        }
     }
 }
 
