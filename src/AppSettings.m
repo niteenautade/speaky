@@ -2,6 +2,7 @@
 #import "ModelCatalog.h"
 
 static NSString *const kOptionKeyChoiceKey = @"optionKeyChoice";
+static NSString *const kDoubleTapLockEnabledKey = @"doubleTapLockEnabled";
 static NSString *const kTextInsertModeKey = @"textInsertMode";
 static NSString *const kShowFloatingHUDKey = @"showFloatingHUD";
 static NSString *const kPlayFeedbackSoundsKey = @"playFeedbackSounds";
@@ -11,6 +12,11 @@ static NSString *const kPreferredInputDeviceUIDKey = @"preferredInputDeviceUID";
 static NSString *const kSelectedModelIDKey = @"selectedModelID";
 static NSString *const kMeasuredRTFKey = @"measuredRTFByModel";
 static NSString *const kGrammarCleanupModeKey = @"grammarCleanupMode";
+static NSString *const kRemoveFillerWordsKey = @"removeFillerWords";
+static NSString *const kAutoPunctuateEnabledKey = @"autoPunctuateEnabled";
+static NSString *const kAutoCapitalizeEnabledKey = @"autoCapitalizeEnabled";
+static NSString *const kNameCorrectionEnabledKey = @"nameCorrectionEnabled";
+static NSString *const kSelfCorrectionEnabledKey = @"selfCorrectionEnabled";
 static NSString *const kDictionaryEntriesKey = @"dictionaryEntries";
 
 @implementation AppSettings {
@@ -42,6 +48,17 @@ static NSString *const kDictionaryEntriesKey = @"dictionaryEntries";
 
 - (void)setOptionKeyChoice:(OptionKeyChoice)optionKeyChoice {
     [_defaults setInteger:optionKeyChoice forKey:kOptionKeyChoiceKey];
+}
+
+- (BOOL)doubleTapLockEnabled {
+    if ([_defaults objectForKey:kDoubleTapLockEnabledKey] == nil) {
+        return YES;
+    }
+    return [_defaults boolForKey:kDoubleTapLockEnabledKey];
+}
+
+- (void)setDoubleTapLockEnabled:(BOOL)doubleTapLockEnabled {
+    [_defaults setBool:doubleTapLockEnabled forKey:kDoubleTapLockEnabledKey];
 }
 
 - (TextInsertMode)textInsertMode {
@@ -146,6 +163,61 @@ static NSString *const kDictionaryEntriesKey = @"dictionaryEntries";
 
 - (void)setGrammarCleanupMode:(GrammarCleanupMode)grammarCleanupMode {
     [_defaults setInteger:grammarCleanupMode forKey:kGrammarCleanupModeKey];
+}
+
+- (BOOL)removeFillerWords {
+    if ([_defaults objectForKey:kRemoveFillerWordsKey] == nil) {
+        return NO;
+    }
+    return [_defaults boolForKey:kRemoveFillerWordsKey];
+}
+
+- (void)setRemoveFillerWords:(BOOL)removeFillerWords {
+    [_defaults setBool:removeFillerWords forKey:kRemoveFillerWordsKey];
+}
+
+- (BOOL)autoPunctuateEnabled {
+    if ([_defaults objectForKey:kAutoPunctuateEnabledKey] == nil) {
+        return YES;
+    }
+    return [_defaults boolForKey:kAutoPunctuateEnabledKey];
+}
+
+- (void)setAutoPunctuateEnabled:(BOOL)autoPunctuateEnabled {
+    [_defaults setBool:autoPunctuateEnabled forKey:kAutoPunctuateEnabledKey];
+}
+
+- (BOOL)autoCapitalizeEnabled {
+    if ([_defaults objectForKey:kAutoCapitalizeEnabledKey] == nil) {
+        return YES;
+    }
+    return [_defaults boolForKey:kAutoCapitalizeEnabledKey];
+}
+
+- (void)setAutoCapitalizeEnabled:(BOOL)autoCapitalizeEnabled {
+    [_defaults setBool:autoCapitalizeEnabled forKey:kAutoCapitalizeEnabledKey];
+}
+
+- (BOOL)nameCorrectionEnabled {
+    if ([_defaults objectForKey:kNameCorrectionEnabledKey] == nil) {
+        return YES;
+    }
+    return [_defaults boolForKey:kNameCorrectionEnabledKey];
+}
+
+- (void)setNameCorrectionEnabled:(BOOL)nameCorrectionEnabled {
+    [_defaults setBool:nameCorrectionEnabled forKey:kNameCorrectionEnabledKey];
+}
+
+- (BOOL)selfCorrectionEnabled {
+    if ([_defaults objectForKey:kSelfCorrectionEnabledKey] == nil) {
+        return YES;
+    }
+    return [_defaults boolForKey:kSelfCorrectionEnabledKey];
+}
+
+- (void)setSelfCorrectionEnabled:(BOOL)selfCorrectionEnabled {
+    [_defaults setBool:selfCorrectionEnabled forKey:kSelfCorrectionEnabledKey];
 }
 
 - (double)measuredRealtimeFactorForModelID:(NSString *)modelID {

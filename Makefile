@@ -64,6 +64,9 @@ OBJ_DIR := $(BUILD_DIR)/obj-$(ARCH)
 CORE_SRCS := \
 	src/AppLogger.m \
 	src/WordDictionary.m \
+	src/FillerWordRemover.m \
+	src/SelfCorrectionDetector.m \
+	src/TextFormatter.m \
 	src/ModelCatalog.m \
 	src/AppSettings.m \
 	src/TranscriptParser.m \
@@ -107,10 +110,12 @@ $(TARGET_TINYASR):
 $(NATIVE_TINYASR):
 	cd vendor/tinyasr && cargo build --release --features c-api
 
-$(TARGET_CLEANUP):
+CLEANUP_SRCS := $(wildcard vendor/speaky_cleanup/src/*.rs) vendor/speaky_cleanup/Cargo.toml vendor/speaky_cleanup/include/speaky_cleanup.h
+
+$(TARGET_CLEANUP): $(CLEANUP_SRCS)
 	cd vendor/speaky_cleanup && MACOSX_DEPLOYMENT_TARGET=$(MIN_MACOS) cargo build --release --target $(RUST_TARGET)
 
-$(NATIVE_CLEANUP):
+$(NATIVE_CLEANUP): $(CLEANUP_SRCS)
 	cd vendor/speaky_cleanup && MACOSX_DEPLOYMENT_TARGET=$(MIN_MACOS) cargo build --release
 
 $(WHISPER_LIB):

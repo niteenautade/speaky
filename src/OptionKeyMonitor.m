@@ -69,6 +69,19 @@ static CGEventRef OptionEventTapCallback(CGEventTapProxy proxy, CGEventType type
     [_lock unlock];
 }
 
+- (BOOL)doubleTapLockEnabled {
+    [_lock lock];
+    BOOL enabled = _stateMachine.doubleTapEnabled;
+    [_lock unlock];
+    return enabled;
+}
+
+- (void)setDoubleTapLockEnabled:(BOOL)doubleTapLockEnabled {
+    [_lock lock];
+    _stateMachine.doubleTapEnabled = doubleTapLockEnabled;
+    [_lock unlock];
+}
+
 - (BOOL)start {
     [self stop];
 
@@ -156,7 +169,7 @@ static CGEventRef OptionEventTapCallback(CGEventTapProxy proxy, CGEventType type
         ModifierSnapshot mods = [OptionKeyMonitor snapshotFromNSEventFlags:event.modifierFlags];
         action = [_stateMachine handleFlagsChangedWithKeyCode:event.keyCode modifiers:mods timestamp:now];
     } else if (event.type == NSEventTypeKeyDown) {
-        action = [_stateMachine handleKeyDown];
+        action = [_stateMachine handleKeyDownWithKeyCode:event.keyCode];
     }
     [_lock unlock];
 
@@ -188,7 +201,8 @@ static CGEventRef OptionEventTapCallback(CGEventTapProxy proxy, CGEventType type
         ModifierSnapshot mods = [OptionKeyMonitor snapshotFromFlags:CGEventGetFlags(event)];
         action = [_stateMachine handleFlagsChangedWithKeyCode:keyCode modifiers:mods timestamp:now];
     } else if (type == kCGEventKeyDown) {
-        action = [_stateMachine handleKeyDown];
+        uint16_t keyCode = (uint16_t)CGEventGetIntegerValueField(event, kCGKeyboardEventKeycode);
+        action = [_stateMachine handleKeyDownWithKeyCode:keyCode];
     }
     [_lock unlock];
 

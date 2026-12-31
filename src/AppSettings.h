@@ -29,6 +29,7 @@ typedef NS_ENUM(NSInteger, GrammarCleanupMode) {
 @interface AppSettings : NSObject
 
 @property (nonatomic, assign) OptionKeyChoice optionKeyChoice;
+@property (nonatomic, assign) BOOL doubleTapLockEnabled;
 @property (nonatomic, assign) TextInsertMode textInsertMode;
 @property (nonatomic, assign) BOOL showFloatingHUD;
 @property (nonatomic, assign) BOOL playFeedbackSounds;
@@ -37,6 +38,11 @@ typedef NS_ENUM(NSInteger, GrammarCleanupMode) {
 @property (nonatomic, copy, nullable) NSString *preferredInputDeviceUID;
 @property (nonatomic, copy) NSString *selectedModelID;
 @property (nonatomic, assign) GrammarCleanupMode grammarCleanupMode;
+@property (nonatomic, assign) BOOL removeFillerWords;
+@property (nonatomic, assign) BOOL autoPunctuateEnabled;
+@property (nonatomic, assign) BOOL autoCapitalizeEnabled;
+@property (nonatomic, assign) BOOL nameCorrectionEnabled;
+@property (nonatomic, assign) BOOL selfCorrectionEnabled;
 @property (nonatomic, copy) NSArray<DictionaryEntry *> *dictionaryEntries;
 
 - (double)measuredRealtimeFactorForModelID:(NSString *)modelID;

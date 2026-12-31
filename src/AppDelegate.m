@@ -3,14 +3,17 @@
 #import "AppLogger.h"
 #import "AppSettings.h"
 #import "AudioCapture.h"
+#import "FillerWordRemover.h"
 #import "FloatingHUD.h"
 #import "GrammarCleanupEngine.h"
 #import "ModelCatalog.h"
 #import "ModelStore.h"
 #import "OptionKeyMonitor.h"
 #import "PermissionManager.h"
+#import "SelfCorrectionDetector.h"
 #import "SettingsWindowController.h"
 #import "StatusBarController.h"
+#import "TextFormatter.h"
 #import "TextInjector.h"
 #import "TinyASREngine.h"
 #import "WhisperASREngine.h"
@@ -33,6 +36,7 @@
     id<ASREngine> _engine;
     ASRModelDescriptor *_activeModel;
     BOOL _isRecording;
+    BOOL _isLockedRecording;
     BOOL _isLoadingModels;
     NSTimer *_permissionPollTimer;
     float _latestLevel;
@@ -52,6 +56,7 @@
     _hud = [[FloatingHUDController alloc] init];
     _statusBar = [[StatusBarController alloc] initWithSettings:_settings];
     _keyMonitor = [[OptionKeyMonitor alloc] initWithChoice:_settings.optionKeyChoice];
+    _keyMonitor.doubleTapLockEnabled = _settings.doubleTapLockEnabled;
     _cleanupEngine = [[GrammarCleanupEngine alloc] init];
     _latestPreview = @"";
     _activeModel = [ModelCatalog modelWithID:_settings.selectedModelID] ?: [ModelCatalog allModels].firstObject;
@@ -64,6 +69,7 @@
         __strong typeof(weakSelf) s = weakSelf;
         if (!s) return;
         s->_keyMonitor.optionKeyChoice = s->_settings.optionKeyChoice;
+        s->_keyMonitor.doubleTapLockEnabled = s->_settings.doubleTapLockEnabled;
         s->_audioCapture.preferredDeviceUID = s->_settings.preferredInputDeviceUID;
         s->_audioCapture.micGainMode = s->_settings.micGainMode;
         [s updatePermissionUI];
@@ -151,6 +157,7 @@
             __strong typeof(weakSelf) s = weakSelf;
             if (!s) return;
             s->_keyMonitor.optionKeyChoice = s->_settings.optionKeyChoice;
+            s->_keyMonitor.doubleTapLockEnabled = s->_settings.doubleTapLockEnabled;
             s->_audioCapture.preferredDeviceUID = s->_settings.preferredInputDeviceUID;
             s->_audioCapture.micGainMode = s->_settings.micGainMode;
             [s->_statusBar syncSettingsUI];
@@ -468,7 +475,10 @@
         case OptionPTTActionNone:
             break;
         case OptionPTTActionStartRecording:
-            [self startRecording];
+            [self startRecordingLocked:NO];
+            break;
+        case OptionPTTActionStartLockedRecording:
+            [self startRecordingLocked:YES];
             break;
         case OptionPTTActionStopRecording:
             [self stopRecordingAndTranscribe];
@@ -479,7 +489,7 @@
     }
 }
 
-- (void)startRecording {
+- (void)startRecordingLocked:(BOOL)locked {
     if (_isRecording) return;
     if (!_permissions.hasMicrophonePermission) {
         TinyLog(@"startRecording blocked: missing microphone permission");
@@ -507,11 +517,14 @@
     _latestPreview = @"";
     _capturedSampleBytes = 0;
     _capturedBuffers = 0;
+    _isLockedRecording = locked;
     _isRecording = YES;
 
-    [_statusBar setStatusText:@"Listening…" ready:YES recording:YES];
+    [_statusBar setStatusText:(locked ? @"Hands-Free Locked (Tap ⌥ to stop)…" : @"Listening…")
+                        ready:YES
+                    recording:YES];
     if (_settings.showFloatingHUD) {
-        [_hud showListeningWithLevel:_latestLevel preview:@""];
+        [_hud showListeningWithLevel:_latestLevel preview:@"" locked:locked];
     }
 
     __weak typeof(self) weakSelf = self;
@@ -525,7 +538,7 @@
             s->_capturedSampleBytes += pcmFloat32Data.length;
             s->_latestLevel = normalizedLevel;
             if (s->_settings.showFloatingHUD) {
-                [s->_hud showListeningWithLevel:normalizedLevel preview:s->_latestPreview];
+                [s->_hud showListeningWithLevel:normalizedLevel preview:s->_latestPreview locked:s->_isLockedRecording];
             }
         });
 
@@ -533,11 +546,25 @@
             dispatch_async(dispatch_get_main_queue(), ^{
                 __strong typeof(weakSelf) s = weakSelf;
                 if (!s || !s->_isRecording) return;
+                NSString *baseText = s->_settings.removeFillerWords
+                    ? [FillerWordRemover removeFillersFromText:(previewText ?: @"")]
+                    : (previewText ?: @"");
+                if (s->_settings.selfCorrectionEnabled) {
+                    baseText = [SelfCorrectionDetector applySelfCorrectionsToText:baseText];
+                }
+                NSString *dictText = [WordDictionary applyEntries:s->_settings.dictionaryEntries
+                                                           toText:baseText
+                                                fuzzyNameMatching:s->_settings.nameCorrectionEnabled];
+                NSString *formatted = [TextFormatter formatText:dictText
+                                                spokenCuesPunct:s->_settings.autoPunctuateEnabled
+                                                  terminalPunct:NO
+                                                 autoCapitalize:s->_settings.autoCapitalizeEnabled];
                 NSString *corrected = [WordDictionary applyEntries:s->_settings.dictionaryEntries
-                                                            toText:(previewText ?: @"")];
+                                                            toText:formatted
+                                                 fuzzyNameMatching:NO];
                 s->_latestPreview = corrected;
                 if (s->_settings.showFloatingHUD) {
-                    [s->_hud showListeningWithLevel:s->_latestLevel preview:s->_latestPreview];
+                    [s->_hud showListeningWithLevel:s->_latestLevel preview:s->_latestPreview locked:s->_isLockedRecording];
                 }
             });
         }];
@@ -546,6 +573,7 @@
     if (!started) {
         TinyLog(@"AudioCapture start failed: %@", audioErr.localizedDescription);
         _isRecording = NO;
+        _isLockedRecording = NO;
         [_audioCapture stop];
         [_engine cancelSession];
         [_hud showError:audioErr.localizedDescription ?: @"Microphone unavailable"];
@@ -553,15 +581,16 @@
         return;
     }
 
-    TinyLog(@"Recording started (%@)", _activeModel.modelID);
+    TinyLog(@"Recording started (%@, locked=%d)", _activeModel.modelID, locked);
     if (_settings.playFeedbackSounds) {
-        [[NSSound soundNamed:@"Tink"] play];
+        [[NSSound soundNamed:(locked ? @"Glass" : @"Tink")] play];
     }
 }
 
 - (void)stopRecordingAndTranscribe {
     if (!_isRecording) return;
     _isRecording = NO;
+    _isLockedRecording = NO;
     [_audioCapture stop];
 
     NSUInteger buffers = _capturedBuffers;
@@ -587,7 +616,22 @@
             if (!s) return;
 
             NSString *rawCleaned = [finalText stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
-            NSString *dictApplied = [WordDictionary applyEntries:s->_settings.dictionaryEntries toText:rawCleaned];
+            NSString *fillerCleaned = s->_settings.removeFillerWords
+                ? [FillerWordRemover removeFillersFromText:rawCleaned]
+                : rawCleaned;
+            NSString *selfCorrected = s->_settings.selfCorrectionEnabled
+                ? [SelfCorrectionDetector applySelfCorrectionsToText:fillerCleaned]
+                : fillerCleaned;
+            NSString *dictApplied = [WordDictionary applyEntries:s->_settings.dictionaryEntries
+                                                          toText:selfCorrected
+                                               fuzzyNameMatching:s->_settings.nameCorrectionEnabled];
+            NSString *formatted = [TextFormatter formatText:dictApplied
+                                            spokenCuesPunct:s->_settings.autoPunctuateEnabled
+                                              terminalPunct:s->_settings.autoPunctuateEnabled
+                                             autoCapitalize:s->_settings.autoCapitalizeEnabled];
+            formatted = [WordDictionary applyEntries:s->_settings.dictionaryEntries
+                                              toText:formatted
+                                   fuzzyNameMatching:NO];
             GrammarCleanupMode grammarMode = s->_settings.grammarCleanupMode;
 
             void (^finishDelivery)(NSString *finalOutput) = ^(NSString *finalOutput) {
@@ -620,33 +664,36 @@
                 }
             };
 
-            if (dictApplied.length > 0 && audioSeconds >= 0.4 && decodeSeconds > 0.001) {
+            if (formatted.length > 0 && audioSeconds >= 0.4 && decodeSeconds > 0.001) {
                 double rtf = audioSeconds / decodeSeconds;
                 [s->_settings setMeasuredRealtimeFactor:rtf forModelID:sessionModelID];
                 TinyLog(@"Transcription finished (%@, %.1f× RT): length=%lu text=\"%@\"",
-                        sessionModelID, rtf, (unsigned long)dictApplied.length, dictApplied);
+                        sessionModelID, rtf, (unsigned long)formatted.length, formatted);
             } else {
                 TinyLog(@"Transcription finished (%@): length=%lu text=\"%@\"",
-                        sessionModelID, (unsigned long)dictApplied.length, dictApplied);
+                        sessionModelID, (unsigned long)formatted.length, formatted);
             }
 
-            if (dictApplied.length == 0 || grammarMode == GrammarCleanupModeNone) {
-                finishDelivery(dictApplied);
+            if (formatted.length == 0 || grammarMode == GrammarCleanupModeNone) {
+                finishDelivery(formatted);
                 return;
             }
 
-            [s->_cleanupEngine cleanupText:dictApplied
+            NSString *vocabTerms = [WordDictionary contextBiasTextFromEntries:s->_settings.dictionaryEntries];
+            [s->_cleanupEngine cleanupText:formatted
                                       mode:grammarMode
+                                vocabTerms:vocabTerms
                                 modelStore:s->_modelStore
                                 completion:^(NSString *polished, double cleanupMs) {
                 dispatch_async(dispatch_get_main_queue(), ^{
                     __strong typeof(weakSelf) s2 = weakSelf;
                     if (!s2) return;
                     NSString *finalOut = [WordDictionary applyEntries:s2->_settings.dictionaryEntries
-                                                               toText:polished];
+                                                               toText:polished
+                                                    fuzzyNameMatching:NO];
                     TinyLog(@"Grammar cleanup (%@) took %.1f ms: \"%@\" -> \"%@\"",
                             [AppSettings displayNameForGrammarCleanupMode:grammarMode],
-                            cleanupMs, dictApplied, finalOut);
+                            cleanupMs, formatted, finalOut);
                     finishDelivery(finalOut);
                 });
             }];
@@ -658,6 +705,7 @@
     if (!_isRecording) return;
     TinyLog(@"Recording canceled (shortcut or tap)");
     _isRecording = NO;
+    _isLockedRecording = NO;
     [_audioCapture stop];
     [_engine cancelSession];
     [_hud showHidden];

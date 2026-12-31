@@ -8,11 +8,14 @@
 #import "AppSettings.h"
 #import "AudioGainProcessor.h"
 #import "AudioResampler.h"
+#import "FillerWordRemover.h"
 #import "GrammarCleanupEngine.h"
 #import "GzipDecoder.h"
 #import "ModelCatalog.h"
 #import "ModelStore.h"
 #import "OptionKeyStateMachine.h"
+#import "SelfCorrectionDetector.h"
+#import "TextFormatter.h"
 #import "TinyASREngine.h"
 #import "TranscriptParser.h"
 #import "WordDictionary.h"
@@ -70,6 +73,47 @@ static void TestOptionKeyStateMachine(void) {
     assert([sm handleFlagsChangedWithKeyCode:kMacKeyCodeLeftOption modifiers:ModifierSnapshotOption timestamp:6.0] == OptionPTTActionStartRecording);
     assert([sm handleFlagsChangedWithKeyCode:55 modifiers:(ModifierSnapshotOption | ModifierSnapshotCommand) timestamp:6.1] == OptionPTTActionCancelRecording);
     assert([sm handleFlagsChangedWithKeyCode:kMacKeyCodeLeftOption modifiers:ModifierSnapshotNone timestamp:6.3] == OptionPTTActionNone);
+
+    // 6. Double-tap Option locks hands-free recording; typing normal keys stays locked; 3rd tap stops
+    assert([sm handleFlagsChangedWithKeyCode:kMacKeyCodeLeftOption modifiers:ModifierSnapshotOption timestamp:10.0] == OptionPTTActionStartRecording);
+    assert([sm handleFlagsChangedWithKeyCode:kMacKeyCodeLeftOption modifiers:ModifierSnapshotNone timestamp:10.08] == OptionPTTActionCancelRecording);
+    assert([sm handleFlagsChangedWithKeyCode:kMacKeyCodeLeftOption modifiers:ModifierSnapshotOption timestamp:10.22] == OptionPTTActionStartLockedRecording);
+    assert([sm handleFlagsChangedWithKeyCode:kMacKeyCodeLeftOption modifiers:ModifierSnapshotNone timestamp:10.30] == OptionPTTActionNone);
+    assert(sm.state == OptionPTTStateLocked);
+    assert([sm handleKeyDownWithKeyCode:49] == OptionPTTActionNone); // Spacebar stays locked
+    assert([sm handleFlagsChangedWithKeyCode:kMacKeyCodeRightOption modifiers:ModifierSnapshotOption timestamp:22.0] == OptionPTTActionStopRecording);
+    assert([sm handleFlagsChangedWithKeyCode:kMacKeyCodeRightOption modifiers:ModifierSnapshotNone timestamp:22.08] == OptionPTTActionNone);
+    assert(sm.state == OptionPTTStateIdle);
+
+    // 7. Escape cancels hands-free locked recording cleanly
+    assert([sm handleFlagsChangedWithKeyCode:kMacKeyCodeRightOption modifiers:ModifierSnapshotOption timestamp:30.0] == OptionPTTActionStartRecording);
+    assert([sm handleFlagsChangedWithKeyCode:kMacKeyCodeRightOption modifiers:ModifierSnapshotNone timestamp:30.08] == OptionPTTActionCancelRecording);
+    assert([sm handleFlagsChangedWithKeyCode:kMacKeyCodeRightOption modifiers:ModifierSnapshotOption timestamp:30.20] == OptionPTTActionStartLockedRecording);
+    assert([sm handleFlagsChangedWithKeyCode:kMacKeyCodeRightOption modifiers:ModifierSnapshotNone timestamp:30.28] == OptionPTTActionNone);
+    assert([sm handleKeyDownWithKeyCode:kMacKeyCodeEscape] == OptionPTTActionCancelRecording);
+    assert(sm.state == OptionPTTStateIdle);
+
+    // 8. Slow gap (> 0.35s) does NOT trigger lock, and disabling doubleTapEnabled prevents locking
+    assert([sm handleFlagsChangedWithKeyCode:kMacKeyCodeLeftOption modifiers:ModifierSnapshotOption timestamp:40.0] == OptionPTTActionStartRecording);
+    assert([sm handleFlagsChangedWithKeyCode:kMacKeyCodeLeftOption modifiers:ModifierSnapshotNone timestamp:40.08] == OptionPTTActionCancelRecording);
+    assert([sm handleFlagsChangedWithKeyCode:kMacKeyCodeLeftOption modifiers:ModifierSnapshotOption timestamp:40.60] == OptionPTTActionStartRecording);
+    assert(sm.state == OptionPTTStateRecording);
+    assert([sm handleFlagsChangedWithKeyCode:kMacKeyCodeLeftOption modifiers:ModifierSnapshotNone timestamp:40.68] == OptionPTTActionCancelRecording);
+
+    sm.doubleTapEnabled = NO;
+    assert([sm handleFlagsChangedWithKeyCode:kMacKeyCodeLeftOption modifiers:ModifierSnapshotOption timestamp:50.0] == OptionPTTActionStartRecording);
+    assert([sm handleFlagsChangedWithKeyCode:kMacKeyCodeLeftOption modifiers:ModifierSnapshotNone timestamp:50.08] == OptionPTTActionCancelRecording);
+    assert([sm handleFlagsChangedWithKeyCode:kMacKeyCodeLeftOption modifiers:ModifierSnapshotOption timestamp:50.20] == OptionPTTActionStartRecording);
+    assert([sm handleFlagsChangedWithKeyCode:kMacKeyCodeLeftOption modifiers:ModifierSnapshotNone timestamp:50.28] == OptionPTTActionCancelRecording);
+
+    // 9. AppSettings doubleTapLockEnabled default & persistence
+    NSUserDefaults *suite = [[NSUserDefaults alloc] initWithSuiteName:@"com.speaky.ptt.tests"];
+    [suite removePersistentDomainForName:@"com.speaky.ptt.tests"];
+    AppSettings *settings = [[AppSettings alloc] initWithUserDefaults:suite];
+    assert(settings.doubleTapLockEnabled == YES);
+    settings.doubleTapLockEnabled = NO;
+    assert(settings.doubleTapLockEnabled == NO);
+    [suite removePersistentDomainForName:@"com.speaky.ptt.tests"];
 
     printf("[PASS] OptionKeyStateMachine tests\n");
 }
@@ -346,6 +390,125 @@ static void TestGrammarCleanupAndSettings(void) {
     printf("[PASS] GrammarCleanupEngine & AppSettings grammar mode tests\n");
 }
 
+static void TestFillerWordRemoverAndSettings(void) {
+    NSUserDefaults *suite = [[NSUserDefaults alloc] initWithSuiteName:@"com.speaky.filler.tests"];
+    [suite removePersistentDomainForName:@"com.speaky.filler.tests"];
+    AppSettings *settings = [[AppSettings alloc] initWithUserDefaults:suite];
+    assert(settings.removeFillerWords == NO); // Default must be OFF
+    settings.removeFillerWords = YES;
+    assert(settings.removeFillerWords == YES);
+    [suite removePersistentDomainForName:@"com.speaky.filler.tests"];
+
+    assert([[FillerWordRemover removeFillersFromText:@"Um, hello, my name is Niteen."] isEqualToString:@"Hello, my name is Niteen."]);
+    assert([[FillerWordRemover removeFillersFromText:@"I went to, uh, the store, um, yesterday."] isEqualToString:@"I went to the store yesterday."]);
+    assert([[FillerWordRemover removeFillersFromText:@"Hmm, let me, like, check that."] isEqualToString:@"Let me check that."]);
+    assert([[FillerWordRemover removeFillersFromText:@"You know, this actually works, uh-huh."] isEqualToString:@"This actually works."]);
+
+    // Non-destructive on meaningful words & uppercase acronyms
+    assert([[FillerWordRemover removeFillersFromText:@"I like apples and do you know why?"] isEqualToString:@"I like apples and do you know why?"]);
+    assert([[FillerWordRemover removeFillersFromText:@"She went to the ER today."] isEqualToString:@"She went to the ER today."]);
+    assert([[FillerWordRemover removeFillersFromText:@"Uh..."] isEqualToString:@""]);
+
+    printf("[PASS] FillerWordRemover & AppSettings toggle tests\n");
+}
+
+static void TestTextFormatterAndNameCorrection(void) {
+    // 1. Settings defaults
+    NSUserDefaults *suite = [[NSUserDefaults alloc] initWithSuiteName:@"com.speaky.formatter.tests"];
+    [suite removePersistentDomainForName:@"com.speaky.formatter.tests"];
+    AppSettings *settings = [[AppSettings alloc] initWithUserDefaults:suite];
+    assert(settings.autoPunctuateEnabled == YES);
+    assert(settings.autoCapitalizeEnabled == YES);
+    assert(settings.nameCorrectionEnabled == YES);
+    settings.autoPunctuateEnabled = NO;
+    settings.autoCapitalizeEnabled = NO;
+    settings.nameCorrectionEnabled = NO;
+    assert(settings.autoPunctuateEnabled == NO);
+    assert(settings.autoCapitalizeEnabled == NO);
+    assert(settings.nameCorrectionEnabled == NO);
+    [suite removePersistentDomainForName:@"com.speaky.formatter.tests"];
+
+    // 2. Spoken punctuation + capitalization + question/statement terminal punctuation
+    NSString *p1 = [TextFormatter formatText:@"hello comma how are you question mark"
+                             spokenCuesPunct:YES
+                               terminalPunct:YES
+                              autoCapitalize:YES];
+    assert([p1 isEqualToString:@"Hello, how are you?"]);
+
+    NSString *p2 = [TextFormatter formatText:@"i'm going to check line one new line line two new paragraph next thought period"
+                             spokenCuesPunct:YES
+                               terminalPunct:YES
+                              autoCapitalize:YES];
+    assert([p2 isEqualToString:@"I'm going to check line one\nLine two\n\nNext thought."]);
+
+    // "time period" must NOT turn into "time ."
+    NSString *p3 = [TextFormatter formatText:@"in this time period we shipped fast"
+                             spokenCuesPunct:YES
+                               terminalPunct:YES
+                              autoCapitalize:YES];
+    assert([p3 isEqualToString:@"In this time period we shipped fast."]);
+
+    NSString *p4 = [TextFormatter formatText:@"can you review this build"
+                             spokenCuesPunct:YES
+                               terminalPunct:YES
+                              autoCapitalize:YES];
+    assert([p4 isEqualToString:@"Can you review this build?"]);
+
+    // Preserve intentionally mixed-case tokens (e.g. iPhone)
+    NSString *p5 = [TextFormatter formatText:@"iPhone works great today"
+                             spokenCuesPunct:YES
+                               terminalPunct:YES
+                              autoCapitalize:YES];
+    assert([p5 isEqualToString:@"iPhone works great today."]);
+
+    // 3. Phonetic / fuzzy personal vocabulary name correction
+    NSArray<DictionaryEntry *> *personalNames = @[
+        [[DictionaryEntry alloc] initWithSpokenPattern:@"" replacement:@"Niteen"],
+        [[DictionaryEntry alloc] initWithSpokenPattern:@"" replacement:@"Autade"],
+        [[DictionaryEntry alloc] initWithSpokenPattern:@"" replacement:@"Shreya"],
+    ];
+    NSString *nameFixed = [WordDictionary applyEntries:personalNames
+                                                toText:@"hi nitin autode and shria see you tonight"
+                                     fuzzyNameMatching:YES];
+    assert([nameFixed isEqualToString:@"hi Niteen Autade and Shreya see you tonight"]);
+
+    // 4. Harper preserves personal vocabulary names instead of overwriting with English dictionary typos
+    NSString *harperVocab = [WordDictionary contextBiasTextFromEntries:personalNames];
+    NSString *harperSafe = [GrammarCleanupEngine cleanupWithHarper:@"Please tell Niteen and Autade that she dont know"
+                                                        vocabTerms:harperVocab];
+    assert([harperSafe isEqualToString:@"Please tell Niteen and Autade that she don't know"]);
+
+    printf("[PASS] TextFormatter, personal-vocab name correction & Harper preservation tests\n");
+}
+
+static void TestSelfCorrectionDetectorAndSettings(void) {
+    NSUserDefaults *suite = [[NSUserDefaults alloc] initWithSuiteName:@"com.speaky.selfcorr.tests"];
+    [suite removePersistentDomainForName:@"com.speaky.selfcorr.tests"];
+    AppSettings *settings = [[AppSettings alloc] initWithUserDefaults:suite];
+    assert(settings.selfCorrectionEnabled == YES);
+    settings.selfCorrectionEnabled = NO;
+    assert(settings.selfCorrectionEnabled == NO);
+    [suite removePersistentDomainForName:@"com.speaky.selfcorr.tests"];
+
+    assert([[SelfCorrectionDetector applySelfCorrectionsToText:@"Meet at 3pm wait no 4pm"] isEqualToString:@"Meet at 4pm"]);
+    assert([[SelfCorrectionDetector applySelfCorrectionsToText:@"Let's meet on Tuesday, actually make that Thursday"] isEqualToString:@"Let's meet on Thursday"]);
+    assert([[SelfCorrectionDetector applySelfCorrectionsToText:@"Send it to John, I mean to Sarah"] isEqualToString:@"Send it to Sarah"]);
+    assert([[SelfCorrectionDetector applySelfCorrectionsToText:@"Order three boxes, sorry, four boxes"] isEqualToString:@"Order four boxes"]);
+    assert([[SelfCorrectionDetector applySelfCorrectionsToText:@"I will arrive at five, scratch that, I'm running late"] isEqualToString:@"I'm running late"]);
+    assert([[SelfCorrectionDetector applySelfCorrectionsToText:@"First sentence. Send it tomorrow. Scratch that, send it today."] isEqualToString:@"First sentence. Send it today."]);
+    assert([[SelfCorrectionDetector applySelfCorrectionsToText:@"Let us meet at 5pm tomorrow. Actually, let's meet up at 7 pm instead."] isEqualToString:@"Let's meet up at 7 pm."]);
+    assert([[SelfCorrectionDetector applySelfCorrectionsToText:@"Call me at 3. Wait no, 4."] isEqualToString:@"Call me at 4."]);
+
+    // False-positive safety on everyday conversational uses of "actually", "sorry", and "I mean"
+    assert([[SelfCorrectionDetector applySelfCorrectionsToText:@"I actually liked the movie."] isEqualToString:@"I actually liked the movie."]);
+    assert([[SelfCorrectionDetector applySelfCorrectionsToText:@"It was raining all morning. Actually, I liked the weather."] isEqualToString:@"It was raining all morning. Actually, I liked the weather."]);
+    assert([[SelfCorrectionDetector applySelfCorrectionsToText:@"I didn't order pizza. Actually, I ordered pasta instead."] isEqualToString:@"I didn't order pizza. Actually, I ordered pasta instead."]);
+    assert([[SelfCorrectionDetector applySelfCorrectionsToText:@"Sorry I missed your call."] isEqualToString:@"Sorry I missed your call."]);
+    assert([[SelfCorrectionDetector applySelfCorrectionsToText:@"Do you see what I mean?"] isEqualToString:@"Do you see what I mean?"]);
+
+    printf("[PASS] SelfCorrectionDetector & AppSettings toggle tests\n");
+}
+
 int main(int argc, const char *argv[]) {
     @autoreleasepool {
         TestOptionKeyStateMachine();
@@ -356,6 +519,9 @@ int main(int argc, const char *argv[]) {
         TestAudioGainProcessor();
         TestWordDictionary();
         TestGrammarCleanupAndSettings();
+        TestFillerWordRemoverAndSettings();
+        TestTextFormatterAndNameCorrection();
+        TestSelfCorrectionDetectorAndSettings();
         printf("All tests passed.\n");
     }
     return 0;

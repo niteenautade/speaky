@@ -17,6 +17,9 @@ NS_ASSUME_NONNULL_BEGIN
 
 + (NSString *)contextBiasTextFromEntries:(NSArray<DictionaryEntry *> *)entries;
 + (NSString *)applyEntries:(NSArray<DictionaryEntry *> *)entries toText:(NSString *)text;
++ (NSString *)applyEntries:(NSArray<DictionaryEntry *> *)entries
+                    toText:(NSString *)text
+         fuzzyNameMatching:(BOOL)fuzzyNameMatching;
 
 @end
 

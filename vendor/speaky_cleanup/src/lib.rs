@@ -23,6 +23,32 @@ pub extern "C" fn speaky_harper_cleanup(text: *const c_char) -> *mut c_char {
 }
 
 #[no_mangle]
+pub extern "C" fn speaky_harper_cleanup_with_vocab(
+    text: *const c_char,
+    vocab_terms: *const c_char,
+) -> *mut c_char {
+    if text.is_null() {
+        return to_c_string(String::new());
+    }
+    let input = unsafe { CStr::from_ptr(text) }.to_string_lossy();
+    let vocab = if vocab_terms.is_null() {
+        std::borrow::Cow::Borrowed("")
+    } else {
+        unsafe { CStr::from_ptr(vocab_terms) }.to_string_lossy()
+    };
+    to_c_string(harper::cleanup_with_vocab(&input, &vocab))
+}
+
+#[no_mangle]
+pub extern "C" fn speaky_is_english_word(word: *const c_char) -> bool {
+    if word.is_null() {
+        return false;
+    }
+    let w = unsafe { CStr::from_ptr(word) }.to_string_lossy();
+    harper::is_english_word(&w)
+}
+
+#[no_mangle]
 pub extern "C" fn speaky_t5_load(model_dir: *const c_char) -> *mut SpeakyT5Model {
     if model_dir.is_null() {
         return std::ptr::null_mut();

@@ -16,6 +16,7 @@
 
     // General tab
     NSPopUpButton *_optionKeyPopup;
+    NSButton *_doubleTapLockCheckbox;
     NSPopUpButton *_micPopup;
     NSPopUpButton *_micGainPopup;
     NSPopUpButton *_insertModePopup;
@@ -23,6 +24,11 @@
     NSPopUpButton *_grammarCleanupPopup;
     NSButton *_t5ActionButton;
     NSTextField *_t5StatusLabel;
+    NSButton *_autoPunctuateCheckbox;
+    NSButton *_autoCapitalizeCheckbox;
+    NSButton *_nameCorrectionCheckbox;
+    NSButton *_selfCorrectionCheckbox;
+    NSButton *_removeFillerWordsCheckbox;
     NSButton *_hudCheckbox;
     NSButton *_soundCheckbox;
     NSButton *_loginItemCheckbox;
@@ -59,7 +65,7 @@
 
 - (instancetype)initWithSettings:(AppSettings *)settings modelStore:(ModelStore *)modelStore {
     NSWindow *window = [[NSWindow alloc]
-        initWithContentRect:NSMakeRect(0, 0, 620, 600)
+        initWithContentRect:NSMakeRect(0, 0, 620, 680)
                   styleMask:(NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable)
                     backing:NSBackingStoreBuffered
                       defer:NO];
@@ -235,6 +241,10 @@
     _optionKeyPopup.target = self;
     _optionKeyPopup.action = @selector(optionKeyChanged:);
 
+    _doubleTapLockCheckbox = [NSButton checkboxWithTitle:@"Double-tap Option (⌥) to lock hands-free dictation"
+                                                  target:self
+                                                  action:@selector(doubleTapLockToggled:)];
+
     _micPopup = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
     _micPopup.target = self;
     _micPopup.action = @selector(microphoneChanged:);
@@ -251,6 +261,7 @@
 
     NSGridView *inputGrid = [NSGridView gridViewWithViews:@[
         @[[self fieldLabel:@"Trigger Key:"], _optionKeyPopup],
+        @[[self fieldLabel:@""], _doubleTapLockCheckbox],
         @[[self fieldLabel:@"Microphone:"], _micPopup],
         @[[self fieldLabel:@"Mic Sensitivity:"], _micGainPopup]
     ]];
@@ -304,6 +315,21 @@
     [t5Row addArrangedSubview:_t5StatusLabel];
     [t5Row addArrangedSubview:_t5ActionButton];
 
+    _autoPunctuateCheckbox = [NSButton checkboxWithTitle:@"Insert punctuation (spoken cues & sentence endings)"
+                                                  target:self
+                                                  action:@selector(autoPunctuateToggled:)];
+    _autoCapitalizeCheckbox = [NSButton checkboxWithTitle:@"Auto-capitalize sentences and \"I\""
+                                                   target:self
+                                                   action:@selector(autoCapitalizeToggled:)];
+    _nameCorrectionCheckbox = [NSButton checkboxWithTitle:@"Correct names using personal vocabulary (Dictionary)"
+                                                   target:self
+                                                   action:@selector(nameCorrectionToggled:)];
+    _selfCorrectionCheckbox = [NSButton checkboxWithTitle:@"Detect spoken self-corrections (scratch that, wait no…)"
+                                                   target:self
+                                                   action:@selector(selfCorrectionToggled:)];
+    _removeFillerWordsCheckbox = [NSButton checkboxWithTitle:@"Remove filler words (um, uh, er, hmm, you know…)"
+                                                      target:self
+                                                      action:@selector(removeFillerWordsToggled:)];
     _hudCheckbox = [NSButton checkboxWithTitle:@"Show floating pill HUD while dictating"
                                         target:self
                                         action:@selector(hudToggled:)];
@@ -319,6 +345,11 @@
         @[[self fieldLabel:@"Decoding Speed:"], _beamControl],
         @[[self fieldLabel:@"Grammar Cleanup:"], _grammarCleanupPopup],
         @[[self fieldLabel:@""], t5Row],
+        @[[self fieldLabel:@""], _autoPunctuateCheckbox],
+        @[[self fieldLabel:@""], _autoCapitalizeCheckbox],
+        @[[self fieldLabel:@""], _nameCorrectionCheckbox],
+        @[[self fieldLabel:@""], _selfCorrectionCheckbox],
+        @[[self fieldLabel:@""], _removeFillerWordsCheckbox],
         @[[self fieldLabel:@""], _hudCheckbox],
         @[[self fieldLabel:@""], _soundCheckbox],
         @[[self fieldLabel:@""], _loginItemCheckbox]
@@ -445,7 +476,7 @@
 }
 
 - (void)buildDictionaryTabInView:(NSView *)container {
-    NSTextField *hint = [NSTextField wrappingLabelWithString:@"Add names, technical terms, or misheard phrases. Words here are biased during speech recognition and auto-corrected in live & final transcripts."];
+    NSTextField *hint = [NSTextField wrappingLabelWithString:@"Add names, technical terms, or misheard phrases. Exact matches and close phonetic name spellings (e.g. \"nitin\" → \"Niteen\") are corrected automatically using your personal vocabulary."];
     hint.font = [NSFont systemFontOfSize:12];
     hint.textColor = [NSColor secondaryLabelColor];
     hint.translatesAutoresizingMaskIntoConstraints = NO;
@@ -739,10 +770,16 @@
 
 - (void)syncFromSettings {
     [_optionKeyPopup selectItemWithTag:_settings.optionKeyChoice];
+    _doubleTapLockCheckbox.state = _settings.doubleTapLockEnabled ? NSControlStateValueOn : NSControlStateValueOff;
     [_micGainPopup selectItemWithTag:_settings.micGainMode];
     [_insertModePopup selectItemWithTag:_settings.textInsertMode];
     [_grammarCleanupPopup selectItemWithTag:_settings.grammarCleanupMode];
     _beamControl.selectedSegment = (_settings.beamWidth <= 1) ? 1 : 0;
+    _autoPunctuateCheckbox.state = _settings.autoPunctuateEnabled ? NSControlStateValueOn : NSControlStateValueOff;
+    _autoCapitalizeCheckbox.state = _settings.autoCapitalizeEnabled ? NSControlStateValueOn : NSControlStateValueOff;
+    _nameCorrectionCheckbox.state = _settings.nameCorrectionEnabled ? NSControlStateValueOn : NSControlStateValueOff;
+    _selfCorrectionCheckbox.state = _settings.selfCorrectionEnabled ? NSControlStateValueOn : NSControlStateValueOff;
+    _removeFillerWordsCheckbox.state = _settings.removeFillerWords ? NSControlStateValueOn : NSControlStateValueOff;
     _hudCheckbox.state = _settings.showFloatingHUD ? NSControlStateValueOn : NSControlStateValueOff;
     _soundCheckbox.state = _settings.playFeedbackSounds ? NSControlStateValueOn : NSControlStateValueOff;
     if (@available(macOS 13.0, *)) {
@@ -819,6 +856,11 @@
     if (self.onSettingsChanged) self.onSettingsChanged();
 }
 
+- (void)doubleTapLockToggled:(NSButton *)sender {
+    _settings.doubleTapLockEnabled = (sender.state == NSControlStateValueOn);
+    if (self.onSettingsChanged) self.onSettingsChanged();
+}
+
 - (void)microphoneChanged:(NSPopUpButton *)sender {
     NSString *uid = [sender.selectedItem.representedObject isKindOfClass:[NSString class]]
         ? (NSString *)sender.selectedItem.representedObject : @"";
@@ -859,6 +901,31 @@
     } else {
         if (self.onDownloadT5Grammar) self.onDownloadT5Grammar();
     }
+}
+
+- (void)removeFillerWordsToggled:(NSButton *)sender {
+    _settings.removeFillerWords = (sender.state == NSControlStateValueOn);
+    if (self.onSettingsChanged) self.onSettingsChanged();
+}
+
+- (void)autoPunctuateToggled:(NSButton *)sender {
+    _settings.autoPunctuateEnabled = (sender.state == NSControlStateValueOn);
+    if (self.onSettingsChanged) self.onSettingsChanged();
+}
+
+- (void)autoCapitalizeToggled:(NSButton *)sender {
+    _settings.autoCapitalizeEnabled = (sender.state == NSControlStateValueOn);
+    if (self.onSettingsChanged) self.onSettingsChanged();
+}
+
+- (void)nameCorrectionToggled:(NSButton *)sender {
+    _settings.nameCorrectionEnabled = (sender.state == NSControlStateValueOn);
+    if (self.onSettingsChanged) self.onSettingsChanged();
+}
+
+- (void)selfCorrectionToggled:(NSButton *)sender {
+    _settings.selfCorrectionEnabled = (sender.state == NSControlStateValueOn);
+    if (self.onSettingsChanged) self.onSettingsChanged();
 }
 
 - (void)hudToggled:(NSButton *)sender {

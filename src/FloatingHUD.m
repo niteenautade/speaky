@@ -223,10 +223,16 @@
 }
 
 - (void)showListeningWithLevel:(float)level preview:(NSString *)preview {
+    [self showListeningWithLevel:level preview:preview locked:NO];
+}
+
+- (void)showListeningWithLevel:(float)level preview:(NSString *)preview locked:(BOOL)locked {
     [self cancelAutoHide];
     [self ensurePanel];
-    NSString *text = preview.length > 0 ? preview : @"Listening…";
-    [_pillView configureDotColor:[NSColor systemRedColor] showWaveform:YES level:level text:text];
+    NSString *fallback = locked ? @"Hands-Free Locked — Tap ⌥ to finish" : @"Listening…";
+    NSString *text = preview.length > 0 ? preview : fallback;
+    NSColor *dotColor = locked ? [NSColor systemGreenColor] : [NSColor systemRedColor];
+    [_pillView configureDotColor:dotColor showWaveform:YES level:level text:text];
     [self layoutAndShow];
 }
 

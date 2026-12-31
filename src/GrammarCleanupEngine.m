@@ -24,8 +24,14 @@
 }
 
 + (NSString *)cleanupWithHarper:(NSString *)text {
+    return [self cleanupWithHarper:text vocabTerms:nil];
+}
+
++ (NSString *)cleanupWithHarper:(NSString *)text vocabTerms:(nullable NSString *)vocabTerms {
     if (text.length == 0) return @"";
-    char *raw = speaky_harper_cleanup(text.UTF8String);
+    char *raw = (vocabTerms.length > 0)
+        ? speaky_harper_cleanup_with_vocab(text.UTF8String, vocabTerms.UTF8String)
+        : speaky_harper_cleanup(text.UTF8String);
     if (!raw) return text;
     NSString *result = [NSString stringWithUTF8String:raw] ?: text;
     speaky_cleanup_free_str(raw);
@@ -67,6 +73,14 @@
                      mode:(GrammarCleanupMode)mode
                modelStore:(nullable ModelStore *)modelStore
                 elapsedMs:(double * _Nullable)elapsedMs {
+    return [self cleanupSync:text mode:mode vocabTerms:nil modelStore:modelStore elapsedMs:elapsedMs];
+}
+
+- (NSString *)cleanupSync:(NSString *)text
+                     mode:(GrammarCleanupMode)mode
+               vocabTerms:(nullable NSString *)vocabTerms
+               modelStore:(nullable ModelStore *)modelStore
+                elapsedMs:(double * _Nullable)elapsedMs {
     if (text.length == 0 || mode == GrammarCleanupModeNone) {
         if (elapsedMs) *elapsedMs = 0.0;
         return text ?: @"";
@@ -77,7 +91,7 @@
     dispatch_sync(_queue, ^{
         CFTimeInterval t0 = CACurrentMediaTime();
         if (mode == GrammarCleanupModeHarper) {
-            result = [GrammarCleanupEngine cleanupWithHarper:text];
+            result = [GrammarCleanupEngine cleanupWithHarper:text vocabTerms:vocabTerms];
         } else if (mode == GrammarCleanupModeT5Tiny) {
             if ([self ensureT5LoadedLocked:modelStore] && self->_t5Model) {
                 char *raw = speaky_t5_cleanup(self->_t5Model, text.UTF8String);
@@ -98,6 +112,7 @@
 
 - (void)cleanupText:(NSString *)text
                mode:(GrammarCleanupMode)mode
+         vocabTerms:(nullable NSString *)vocabTerms
          modelStore:(nullable ModelStore *)modelStore
          completion:(void (^)(NSString *cleanedText, double elapsedMs))completion {
     if (text.length == 0 || mode == GrammarCleanupModeNone) {
@@ -109,7 +124,7 @@
         CFTimeInterval t0 = CACurrentMediaTime();
         NSString *result = text;
         if (mode == GrammarCleanupModeHarper) {
-            result = [GrammarCleanupEngine cleanupWithHarper:text];
+            result = [GrammarCleanupEngine cleanupWithHarper:text vocabTerms:vocabTerms];
         } else if (mode == GrammarCleanupModeT5Tiny) {
             if ([self ensureT5LoadedLocked:modelStore] && self->_t5Model) {
                 char *raw = speaky_t5_cleanup(self->_t5Model, text.UTF8String);

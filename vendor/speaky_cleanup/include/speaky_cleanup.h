@@ -7,9 +7,18 @@ extern "C" {
 
 typedef struct SpeakyT5Model SpeakyT5Model;
 
+#include <stdbool.h>
+
 // Cleans English grammar/spelling using offline Harper rules.
 // Caller must free returned string with speaky_cleanup_free_str().
 char *speaky_harper_cleanup(const char *text);
+
+// Cleans English grammar/spelling while preserving custom vocabulary words/names
+// supplied as a newline- or comma-separated UTF-8 string.
+char *speaky_harper_cleanup_with_vocab(const char *text, const char *vocab_terms);
+
+// Returns true if word (or its lowercase form) is in Harper's curated English dictionary.
+bool speaky_is_english_word(const char *word);
 
 // Loads T5-Efficient-Tiny quantized ONNX model from a directory containing
 // encoder_model_quant.onnx, init_decoder_quant.onnx, and tokenizer.json.
