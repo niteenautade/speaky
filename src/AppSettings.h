@@ -1,4 +1,5 @@
 #import <Foundation/Foundation.h>
+#import "WordDictionary.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -29,9 +30,12 @@ typedef NS_ENUM(NSInteger, MicGainMode) {
 @property (nonatomic, assign) MicGainMode micGainMode;
 @property (nonatomic, copy, nullable) NSString *preferredInputDeviceUID;
 @property (nonatomic, copy) NSString *selectedModelID;
+@property (nonatomic, copy) NSArray<DictionaryEntry *> *dictionaryEntries;
 
 - (double)measuredRealtimeFactorForModelID:(NSString *)modelID;
 - (void)setMeasuredRealtimeFactor:(double)rtf forModelID:(NSString *)modelID;
+- (void)addDictionaryEntry:(DictionaryEntry *)entry;
+- (void)removeDictionaryEntryAtIndex:(NSUInteger)index;
 
 - (instancetype)initWithUserDefaults:(NSUserDefaults *)defaults;
 + (NSString *)displayNameForOptionKeyChoice:(OptionKeyChoice)choice;

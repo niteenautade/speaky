@@ -36,6 +36,12 @@
     NSTextField *_modelsFooterLabel;
     NSButton *_benchmarkButton;
 
+    // Dictionary tab
+    NSTextField *_dictSpokenField;
+    NSTextField *_dictReplaceField;
+    NSTableView *_dictTable;
+    NSArray<DictionaryEntry *> *_dictEntries;
+
     NSString *_activeModelID;
     NSString *_downloadingModelID;
     double _downloadFraction;
@@ -61,6 +67,7 @@
         _modelStore = modelStore;
         _allModels = [ModelCatalog allModels];
         _filteredModels = _allModels;
+        _dictEntries = settings.dictionaryEntries;
         _activeModelID = settings.selectedModelID;
         window.delegate = self;
         [self buildUI];
@@ -72,7 +79,9 @@
 - (void)showAndFocus {
     [self populateMicrophones];
     [self syncFromSettings];
+    _dictEntries = _settings.dictionaryEntries;
     [_modelsTable reloadData];
+    [_dictTable reloadData];
     if (!self.window.isVisible) {
         [self.window center];
     }
@@ -176,6 +185,11 @@
     modelsItem.label = @"Models";
     [self buildModelsTabInView:modelsItem.view];
     [_tabView addTabViewItem:modelsItem];
+
+    NSTabViewItem *dictItem = [[NSTabViewItem alloc] initWithIdentifier:@"dictionary"];
+    dictItem.label = @"Dictionary";
+    [self buildDictionaryTabInView:dictItem.view];
+    [_tabView addTabViewItem:dictItem];
 }
 
 - (void)buildGeneralTabInView:(NSView *)container {
@@ -385,6 +399,84 @@
     ]];
 }
 
+- (void)buildDictionaryTabInView:(NSView *)container {
+    NSTextField *hint = [NSTextField wrappingLabelWithString:@"Add names, technical terms, or misheard phrases. Words here are biased during speech recognition and auto-corrected in live & final transcripts."];
+    hint.font = [NSFont systemFontOfSize:12];
+    hint.textColor = [NSColor secondaryLabelColor];
+    hint.translatesAutoresizingMaskIntoConstraints = NO;
+    [container addSubview:hint];
+
+    _dictSpokenField = [[NSTextField alloc] initWithFrame:NSZeroRect];
+    _dictSpokenField.placeholderString = @"Misheard (optional, e.g. Tinaiasur)";
+    _dictSpokenField.target = self;
+    _dictSpokenField.action = @selector(addDictionaryEntryClicked:);
+    _dictSpokenField.translatesAutoresizingMaskIntoConstraints = NO;
+
+    _dictReplaceField = [[NSTextField alloc] initWithFrame:NSZeroRect];
+    _dictReplaceField.placeholderString = @"Correct word (e.g. tinyasr)";
+    _dictReplaceField.target = self;
+    _dictReplaceField.action = @selector(addDictionaryEntryClicked:);
+    _dictReplaceField.translatesAutoresizingMaskIntoConstraints = NO;
+
+    NSButton *addBtn = [NSButton buttonWithTitle:@"Add" target:self action:@selector(addDictionaryEntryClicked:)];
+    addBtn.translatesAutoresizingMaskIntoConstraints = NO;
+    [addBtn setContentHuggingPriority:NSLayoutPriorityRequired forOrientation:NSLayoutConstraintOrientationHorizontal];
+
+    NSStackView *inputRow = [[NSStackView alloc] init];
+    inputRow.orientation = NSUserInterfaceLayoutOrientationHorizontal;
+    inputRow.spacing = 8;
+    inputRow.translatesAutoresizingMaskIntoConstraints = NO;
+    [inputRow addArrangedSubview:_dictSpokenField];
+    [inputRow addArrangedSubview:_dictReplaceField];
+    [inputRow addArrangedSubview:addBtn];
+    [container addSubview:inputRow];
+
+    _dictTable = [[NSTableView alloc] initWithFrame:NSZeroRect];
+    _dictTable.dataSource = self;
+    _dictTable.delegate = self;
+    _dictTable.rowHeight = 30.0;
+    _dictTable.usesAlternatingRowBackgroundColors = YES;
+    _dictTable.selectionHighlightStyle = NSTableViewSelectionHighlightStyleNone;
+
+    NSTableColumn *spokenCol = [[NSTableColumn alloc] initWithIdentifier:@"dictSpoken"];
+    spokenCol.title = @"When Heard / Match";
+    spokenCol.width = 230;
+    [_dictTable addTableColumn:spokenCol];
+
+    NSTableColumn *replaceCol = [[NSTableColumn alloc] initWithIdentifier:@"dictReplace"];
+    replaceCol.title = @"Correct Word / Bias";
+    replaceCol.width = 250;
+    [_dictTable addTableColumn:replaceCol];
+
+    NSTableColumn *delCol = [[NSTableColumn alloc] initWithIdentifier:@"dictAction"];
+    delCol.title = @"";
+    delCol.width = 50;
+    [_dictTable addTableColumn:delCol];
+
+    NSScrollView *scroll = [[NSScrollView alloc] initWithFrame:NSZeroRect];
+    scroll.documentView = _dictTable;
+    scroll.hasVerticalScroller = YES;
+    scroll.borderType = NSBezelBorder;
+    scroll.translatesAutoresizingMaskIntoConstraints = NO;
+    [container addSubview:scroll];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [hint.leadingAnchor constraintEqualToAnchor:container.leadingAnchor constant:14],
+        [hint.trailingAnchor constraintEqualToAnchor:container.trailingAnchor constant:-14],
+        [hint.topAnchor constraintEqualToAnchor:container.topAnchor constant:12],
+
+        [inputRow.leadingAnchor constraintEqualToAnchor:container.leadingAnchor constant:14],
+        [inputRow.trailingAnchor constraintEqualToAnchor:container.trailingAnchor constant:-14],
+        [inputRow.topAnchor constraintEqualToAnchor:hint.bottomAnchor constant:10],
+        [_dictSpokenField.widthAnchor constraintEqualToAnchor:_dictReplaceField.widthAnchor],
+
+        [scroll.leadingAnchor constraintEqualToAnchor:container.leadingAnchor constant:14],
+        [scroll.trailingAnchor constraintEqualToAnchor:container.trailingAnchor constant:-14],
+        [scroll.topAnchor constraintEqualToAnchor:inputRow.bottomAnchor constant:10],
+        [scroll.bottomAnchor constraintEqualToAnchor:container.bottomAnchor constant:-14],
+    ]];
+}
+
 #pragma mark - Search
 
 - (void)controlTextDidChange:(NSNotification *)obj {
@@ -421,12 +513,40 @@
 #pragma mark - NSTableViewDataSource / NSTableViewDelegate
 
 - (NSInteger)numberOfRowsInTableView:(NSTableView *)tableView {
+    if (tableView == _dictTable) {
+        return (NSInteger)_dictEntries.count;
+    }
     return (NSInteger)_filteredModels.count;
 }
 
 - (nullable NSView *)tableView:(NSTableView *)tableView viewForTableColumn:(nullable NSTableColumn *)tableColumn row:(NSInteger)row {
-    ASRModelDescriptor *model = _filteredModels[(NSUInteger)row];
     NSString *colID = tableColumn.identifier;
+
+    if (tableView == _dictTable) {
+        DictionaryEntry *entry = _dictEntries[(NSUInteger)row];
+        if ([colID isEqualToString:@"dictSpoken"]) {
+            BOOL hasSpoken = (entry.spokenPattern.length > 0);
+            NSTextField *label = [NSTextField labelWithString:(hasSpoken ? entry.spokenPattern : @"(exact word / bias)")];
+            label.font = [NSFont systemFontOfSize:12];
+            label.textColor = hasSpoken ? [NSColor labelColor] : [NSColor secondaryLabelColor];
+            return label;
+        }
+        if ([colID isEqualToString:@"dictReplace"]) {
+            NSTextField *label = [NSTextField labelWithString:entry.replacement];
+            label.font = [NSFont systemFontOfSize:12.5 weight:NSFontWeightMedium];
+            return label;
+        }
+        if ([colID isEqualToString:@"dictAction"]) {
+            NSButton *delBtn = [NSButton buttonWithTitle:@"✕" target:self action:@selector(deleteDictionaryEntryClicked:)];
+            delBtn.tag = row;
+            delBtn.controlSize = NSControlSizeSmall;
+            delBtn.bezelStyle = NSBezelStyleRounded;
+            return delBtn;
+        }
+        return nil;
+    }
+
+    ASRModelDescriptor *model = _filteredModels[(NSUInteger)row];
 
     if ([colID isEqualToString:@"model"]) {
         NSView *cell = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 220, 40)];
@@ -705,6 +825,28 @@
 
 - (void)benchmarkClicked:(id)sender {
     if (self.onBenchmarkActiveModel) self.onBenchmarkActiveModel();
+}
+
+- (void)addDictionaryEntryClicked:(id)sender {
+    NSString *rep = [_dictReplaceField.stringValue stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    if (rep.length == 0) return;
+    NSString *spoken = [_dictSpokenField.stringValue stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    DictionaryEntry *entry = [[DictionaryEntry alloc] initWithSpokenPattern:spoken replacement:rep];
+    [_settings addDictionaryEntry:entry];
+    _dictEntries = _settings.dictionaryEntries;
+    _dictSpokenField.stringValue = @"";
+    _dictReplaceField.stringValue = @"";
+    [_dictTable reloadData];
+    if (self.onSettingsChanged) self.onSettingsChanged();
+}
+
+- (void)deleteDictionaryEntryClicked:(NSButton *)sender {
+    NSInteger idx = sender.tag;
+    if (idx < 0 || idx >= (NSInteger)_dictEntries.count) return;
+    [_settings removeDictionaryEntryAtIndex:(NSUInteger)idx];
+    _dictEntries = _settings.dictionaryEntries;
+    [_dictTable reloadData];
+    if (self.onSettingsChanged) self.onSettingsChanged();
 }
 
 #pragma mark - UI Helpers

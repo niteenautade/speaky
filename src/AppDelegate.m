@@ -13,6 +13,7 @@
 #import "TextInjector.h"
 #import "TinyASREngine.h"
 #import "WhisperASREngine.h"
+#import "WordDictionary.h"
 #import <AVFoundation/AVFoundation.h>
 #import <QuartzCore/QuartzCore.h>
 
@@ -365,8 +366,12 @@
 
         NSData *pcm = [NSData dataWithBytes:buf.floatChannelData[0]
                                      length:(NSUInteger)buf.frameLength * sizeof(float)];
+        NSString *contextWords = [WordDictionary contextBiasTextFromEntries:self->_settings.dictionaryEntries];
         NSError *sessErr = nil;
-        if (![engine startSessionWithLanguage:model.languageCode beamWidth:self->_settings.beamWidth error:&sessErr]) {
+        if (![engine startSessionWithLanguage:model.languageCode
+                                    beamWidth:self->_settings.beamWidth
+                                 contextWords:contextWords
+                                        error:&sessErr]) {
             dispatch_async(dispatch_get_main_queue(), ^{
                 [self->_settingsWindow setBenchmarkStatus:(sessErr.localizedDescription ?: @"Benchmark failed") running:NO];
             });
@@ -427,8 +432,12 @@
         return;
     }
 
+    NSString *contextWords = [WordDictionary contextBiasTextFromEntries:_settings.dictionaryEntries];
     NSError *sessionErr = nil;
-    if (![_engine startSessionWithLanguage:_activeModel.languageCode beamWidth:_settings.beamWidth error:&sessionErr]) {
+    if (![_engine startSessionWithLanguage:_activeModel.languageCode
+                                 beamWidth:_settings.beamWidth
+                              contextWords:contextWords
+                                     error:&sessionErr]) {
         TinyLog(@"startSession failed: %@", sessionErr.localizedDescription);
         [_hud showError:sessionErr.localizedDescription ?: @"Failed to start ASR"];
         return;
@@ -464,7 +473,9 @@
             dispatch_async(dispatch_get_main_queue(), ^{
                 __strong typeof(weakSelf) s = weakSelf;
                 if (!s || !s->_isRecording) return;
-                s->_latestPreview = previewText ?: @"";
+                NSString *corrected = [WordDictionary applyEntries:s->_settings.dictionaryEntries
+                                                            toText:(previewText ?: @"")];
+                s->_latestPreview = corrected;
                 if (s->_settings.showFloatingHUD) {
                     [s->_hud showListeningWithLevel:s->_latestLevel preview:s->_latestPreview];
                 }
@@ -515,7 +526,8 @@
             __strong typeof(weakSelf) s = weakSelf;
             if (!s) return;
 
-            NSString *cleaned = [finalText stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+            NSString *rawCleaned = [finalText stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+            NSString *cleaned = [WordDictionary applyEntries:s->_settings.dictionaryEntries toText:rawCleaned];
             if (cleaned.length > 0 && audioSeconds >= 0.4 && decodeSeconds > 0.001) {
                 double rtf = audioSeconds / decodeSeconds;
                 [s->_settings setMeasuredRealtimeFactor:rtf forModelID:sessionModelID];

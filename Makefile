@@ -47,6 +47,7 @@ OBJ_DIR := $(BUILD_DIR)/obj-$(ARCH)
 
 CORE_SRCS := \
 	src/AppLogger.m \
+	src/WordDictionary.m \
 	src/ModelCatalog.m \
 	src/AppSettings.m \
 	src/TranscriptParser.m \

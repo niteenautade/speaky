@@ -14,6 +14,7 @@
 #import "OptionKeyStateMachine.h"
 #import "TinyASREngine.h"
 #import "TranscriptParser.h"
+#import "WordDictionary.h"
 #import "whisper.h"
 
 static NSData *GzipCompress(NSData *input) {
@@ -245,6 +246,40 @@ static void TestAudioGainProcessor(void) {
     printf("[PASS] AudioGainProcessor tests (0.006 peak -> %.3f)\n", maxBoosted);
 }
 
+static void TestWordDictionary(void) {
+    NSArray<DictionaryEntry *> *entries = @[
+        [[DictionaryEntry alloc] initWithSpokenPattern:@"Tinaiasur" replacement:@"tinyasr"],
+        [[DictionaryEntry alloc] initWithSpokenPattern:@"pie torch" replacement:@"PyTorch"],
+        [[DictionaryEntry alloc] initWithSpokenPattern:@"c plus plus" replacement:@"C++"],
+        [[DictionaryEntry alloc] initWithSpokenPattern:@"" replacement:@"Speaky"],
+        [[DictionaryEntry alloc] initWithSpokenPattern:@"" replacement:@"PostgreSQL"],
+    ];
+
+    NSString *bias = [WordDictionary contextBiasTextFromEntries:entries];
+    assert([bias isEqualToString:@"tinyasr, PyTorch, C++, Speaky, PostgreSQL"]);
+
+    // Whole-word matching + substring preservation ("unspeakable" must stay intact!)
+    NSString *in = @"I love speaky and Tinaiasur with pie torch, c plus plus, and postgresql. This is unspeakable.";
+    NSString *out = [WordDictionary applyEntries:entries toText:in];
+    assert([out isEqualToString:@"I love Speaky and tinyasr with PyTorch, C++, and PostgreSQL. This is unspeakable."]);
+
+    // Persistence round-trip in AppSettings
+    NSUserDefaults *suite = [[NSUserDefaults alloc] initWithSuiteName:@"com.speaky.dict.tests"];
+    [suite removePersistentDomainForName:@"com.speaky.dict.tests"];
+    AppSettings *settings = [[AppSettings alloc] initWithUserDefaults:suite];
+    assert(settings.dictionaryEntries.count == 0);
+    [settings addDictionaryEntry:entries[0]];
+    [settings addDictionaryEntry:entries[3]];
+    assert(settings.dictionaryEntries.count == 2);
+    assert([settings.dictionaryEntries[0].replacement isEqualToString:@"Speaky"]);
+    [settings removeDictionaryEntryAtIndex:0];
+    assert(settings.dictionaryEntries.count == 1);
+    assert([settings.dictionaryEntries[0].replacement isEqualToString:@"tinyasr"]);
+    [suite removePersistentDomainForName:@"com.speaky.dict.tests"];
+
+    printf("[PASS] WordDictionary & AppSettings dictionary persistence tests\n");
+}
+
 int main(int argc, const char *argv[]) {
     @autoreleasepool {
         TestOptionKeyStateMachine();
@@ -253,6 +288,7 @@ int main(int argc, const char *argv[]) {
         TestAudioResamplerAndFFI();
         TestModelCatalogAndWhisperLinkage();
         TestAudioGainProcessor();
+        TestWordDictionary();
         printf("All tests passed.\n");
     }
     return 0;

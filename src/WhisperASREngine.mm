@@ -12,6 +12,7 @@ static NSString *const kWhisperErrorDomain = @"com.tinyasr.handy.whisper";
     dispatch_queue_t _queue;
     NSString *_modelID;
     NSString *_language;
+    NSString *_initialPrompt;
     uint32_t _beamWidth;
     BOOL _enableLivePreviews;
     BOOL _sessionActive;
@@ -60,10 +61,20 @@ static NSString *const kWhisperErrorDomain = @"com.tinyasr.handy.whisper";
 - (BOOL)startSessionWithLanguage:(NSString *)language
                        beamWidth:(uint32_t)beamWidth
                            error:(NSError **)error {
+    return [self startSessionWithLanguage:language beamWidth:beamWidth contextWords:nil error:error];
+}
+
+- (BOOL)startSessionWithLanguage:(NSString *)language
+                       beamWidth:(uint32_t)beamWidth
+                    contextWords:(nullable NSString *)contextWords
+                           error:(NSError **)error {
     dispatch_sync(_queue, ^{
         self->_samples.clear();
         self->_lastPreviewSampleCount = 0;
         self->_language = [language copy] ?: @"en";
+        self->_initialPrompt = (contextWords.length > 0)
+            ? [NSString stringWithFormat:@"Vocabulary: %@.", contextWords]
+            : nil;
         self->_beamWidth = beamWidth;
         self->_sessionActive = YES;
     });
@@ -158,6 +169,9 @@ static NSString *const kWhisperErrorDomain = @"com.tinyasr.handy.whisper";
     params.suppress_blank = true;
     params.suppress_nst = true;
     params.language = _language.UTF8String;
+    if (_initialPrompt.length > 0) {
+        params.initial_prompt = _initialPrompt.UTF8String;
+    }
     if (strategy == WHISPER_SAMPLING_BEAM_SEARCH) {
         params.beam_search.beam_size = (int)MIN(beamWidth, (uint32_t)4);
     }

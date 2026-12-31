@@ -20,6 +20,7 @@ Grab the latest universal `.dmg` installer from [GitHub Releases](https://github
 - **Multi-Model Catalog (Settings → Models)**: Search, download, switch, benchmark, and delete open-source ASR models (`tinyasr` INT4 Zipformer and `whisper.cpp` GGML models) with **Size** and **Speed (`× realtime`)** displayed.
 - **Full Live Transcript Pill**: Auto-expanding, scrollable floating HUD pill that displays the complete live transcript while speaking long sentences.
 - **Adaptive Speech Gain**: Built-in DC filter + automatic gain control (`Auto Gain` / `Extra Boost (+26 dB)`) for soft-spoken voices and quiet microphones.
+- **Custom Dictionary (Settings → Dictionary)**: Add custom names, jargon, or `"Misheard → Correct"` rules to bias ASR decoding (`tinyasr` context biasing + `whisper.cpp` prompt) and auto-correct live & final transcripts.
 - **Configurable Settings**: Menu bar **Settings… (`⌘,`)** for Trigger Key, Microphone, Mic Sensitivity, Text Insertion (`CGEvent` Direct Typing or `⌘V` Clipboard Paste), Decoding Speed, Launch at Login, HUD visibility, and feedback sounds.
 
 ## Install, Build & Run from Source

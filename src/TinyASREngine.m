@@ -87,6 +87,13 @@ static NSString *const kTinyASRErrorDomain = @"com.tinyasr.handy.asr";
 - (BOOL)startSessionWithLanguage:(NSString *)language
                        beamWidth:(uint32_t)beamWidth
                            error:(NSError **)error {
+    return [self startSessionWithLanguage:language beamWidth:beamWidth contextWords:nil error:error];
+}
+
+- (BOOL)startSessionWithLanguage:(NSString *)language
+                       beamWidth:(uint32_t)beamWidth
+                    contextWords:(nullable NSString *)contextWords
+                           error:(NSError **)error {
     __block BOOL ok = NO;
     __block NSError *outErr = nil;
 
@@ -116,6 +123,9 @@ static NSString *const kTinyASRErrorDomain = @"com.tinyasr.handy.asr";
             }];
             ok = NO;
         } else {
+            if (contextWords.length > 0) {
+                tinyasr_session_set_context(self->_session, contextWords.UTF8String, NULL, NULL, 2.0f);
+            }
             ok = YES;
         }
     });

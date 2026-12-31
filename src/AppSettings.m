@@ -10,6 +10,7 @@ static NSString *const kMicGainModeKey = @"micGainMode";
 static NSString *const kPreferredInputDeviceUIDKey = @"preferredInputDeviceUID";
 static NSString *const kSelectedModelIDKey = @"selectedModelID";
 static NSString *const kMeasuredRTFKey = @"measuredRTFByModel";
+static NSString *const kDictionaryEntriesKey = @"dictionaryEntries";
 
 @implementation AppSettings {
     NSUserDefaults *_defaults;
@@ -147,6 +148,51 @@ static NSString *const kMeasuredRTFKey = @"measuredRTFByModel";
         : rtf;
     dict[modelID] = @(updated);
     [_defaults setObject:dict forKey:kMeasuredRTFKey];
+}
+
+- (NSArray<DictionaryEntry *> *)dictionaryEntries {
+    NSArray *raw = [_defaults arrayForKey:kDictionaryEntriesKey];
+    if (![raw isKindOfClass:[NSArray class]]) return @[];
+    NSMutableArray<DictionaryEntry *> *entries = [NSMutableArray array];
+    for (id item in raw) {
+        DictionaryEntry *entry = [DictionaryEntry fromDictionary:item];
+        if (entry) [entries addObject:entry];
+    }
+    return entries;
+}
+
+- (void)setDictionaryEntries:(NSArray<DictionaryEntry *> *)dictionaryEntries {
+    NSMutableArray<NSDictionary<NSString *, NSString *> *> *serialized = [NSMutableArray arrayWithCapacity:dictionaryEntries.count];
+    for (DictionaryEntry *entry in dictionaryEntries) {
+        if (entry.replacement.length > 0) {
+            [serialized addObject:[entry toDictionary]];
+        }
+    }
+    [_defaults setObject:serialized forKey:kDictionaryEntriesKey];
+}
+
+- (void)addDictionaryEntry:(DictionaryEntry *)entry {
+    if (entry.replacement.length == 0) return;
+    NSMutableArray<DictionaryEntry *> *list = [self.dictionaryEntries mutableCopy];
+    // Replace existing rule if same spoken pattern + replacement target exists.
+    NSString *keyA = entry.spokenPattern.lowercaseString;
+    NSString *keyB = entry.replacement.lowercaseString;
+    for (NSInteger i = (NSInteger)list.count - 1; i >= 0; i--) {
+        DictionaryEntry *existing = list[(NSUInteger)i];
+        if ([existing.spokenPattern.lowercaseString isEqualToString:keyA] &&
+            (keyA.length > 0 || [existing.replacement.lowercaseString isEqualToString:keyB])) {
+            [list removeObjectAtIndex:(NSUInteger)i];
+        }
+    }
+    [list insertObject:entry atIndex:0];
+    self.dictionaryEntries = list;
+}
+
+- (void)removeDictionaryEntryAtIndex:(NSUInteger)index {
+    NSMutableArray<DictionaryEntry *> *list = [self.dictionaryEntries mutableCopy];
+    if (index >= list.count) return;
+    [list removeObjectAtIndex:index];
+    self.dictionaryEntries = list;
 }
 
 + (NSString *)displayNameForOptionKeyChoice:(OptionKeyChoice)choice {

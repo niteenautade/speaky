@@ -13,6 +13,11 @@ typedef void (^ASRCompletionBlock)(NSString *finalText, double audioDurationSeco
                        beamWidth:(uint32_t)beamWidth
                            error:(NSError * _Nullable * _Nullable)error;
 
+- (BOOL)startSessionWithLanguage:(NSString *)language
+                       beamWidth:(uint32_t)beamWidth
+                    contextWords:(nullable NSString *)contextWords
+                           error:(NSError * _Nullable * _Nullable)error;
+
 - (void)pushFloatSamplesData:(NSData *)pcmFloat32Data
                    onPreview:(nullable ASRPreviewBlock)onPreview;
 
