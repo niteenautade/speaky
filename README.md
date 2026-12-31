@@ -19,9 +19,29 @@
   <img src="docs/assets/screenshots/settings-models.png" width="720" alt="Speaky Settings — Models tab">
 </p>
 
-## Download
+## Install from Releases (recommended)
 
-Grab the latest universal `.dmg` installer from [GitHub Releases](https://github.com/niteenautade/speaky/releases/latest), open it, and drag **Speaky** into **Applications**.
+The fastest way to install: download the prebuilt universal app, no toolchain needed.
+
+1. Open **[GitHub Releases → latest](https://github.com/niteenautade/speaky/releases/latest)**.
+2. Download **`Speaky-1.6.0.dmg`** (universal binary — Intel &amp; Apple Silicon, macOS 11.0+).
+3. Double-click the `.dmg`, then drag **Speaky** into your **Applications** folder.
+4. Launch Speaky and grant **Microphone** and **Accessibility** when macOS asks
+   (System Settings → Privacy &amp; Security). Accessibility is required to type at your cursor.
+5. Open **Settings… (`⌘,`) → Models**, download a model, then hold `⌥` and speak.
+
+On first launch macOS may warn that the app was downloaded from the internet — choose **Open**.
+If the build is quarantined, clear it with:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/Speaky.app
+```
+
+Each release also publishes **`Speaky-1.6.0.dmg.sha256`** so you can verify the download:
+
+```bash
+shasum -a 256 -c Speaky-1.6.0.dmg.sha256
+```
 
 ## Features
 
@@ -51,7 +71,10 @@ Grab the latest universal `.dmg` installer from [GitHub Releases](https://github
   <img src="docs/assets/screenshots/hud-transcribing.png" height="40" alt="Transcribing pill">
 </p>
 
-## Install, Build & Run from Source
+## Build & Run from Source
+
+Only needed if you want to compile it yourself. Requires Xcode command line tools and Rust.
+
 
 Install directly to `/Applications/Speaky.app` and launch:
 
