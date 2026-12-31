@@ -23,7 +23,8 @@ Grab the latest universal `.dmg` installer from [GitHub Releases](https://github
 - **Custom Dictionary (Settings → Dictionary)**: Add custom names, jargon, or `"Misheard → Correct"` rules to bias ASR decoding (`tinyasr` context biasing + `whisper.cpp` prompt) and auto-correct live & final transcripts.
 - **Sidebar Settings Window (General · Models · Dictionary · History)**: Resizable source-list layout with grouped General sections, model catalog with size/speed/accuracy, dictionary editor, and transcript history.
 - **Transcript History**: Keeps the last 20 dictations with raw ASR and corrected text, target app/delivery metadata, and playable original 16 kHz audio; original/corrected toggle, delete, and clear.
-- **Smart Formatting & Grammar Cleanup**: Optional smart formatting (lists, dates, spacing) plus offline Harper, T5-Efficient-Tiny, and CoEdIT-Small grammar models.
+- **Smart Formatting & Grammar Cleanup**: Optional smart formatting (lists, paragraphs, numbers, dates, times) plus offline Harper, T5-Efficient-Tiny, and CoEdIT-Small grammar models.
+- **Offline Multilingual Models**: Moonshine Tiny Q8 for fast English dictation and Shruti Hindi for Hindi, English, and Hinglish, both downloaded on demand.
 - **Configurable Settings**: Menu bar **Settings… (`⌘,`)** for Trigger Key, Microphone, Mic Sensitivity, Text Insertion (`CGEvent` Direct Typing or `⌘V` Clipboard Paste), Decoding Speed, Launch at Login, HUD visibility, and feedback sounds.
 
 ## Install, Build & Run from Source
@@ -34,7 +35,7 @@ Install directly to `/Applications/Speaky.app` and launch:
 ./scripts/install.sh
 ```
 
-Or build a universal drag-and-drop macOS `.dmg` installer (`build/Speaky-1.4.0.dmg`):
+Or build a universal drag-and-drop macOS `.dmg` installer (`build/Speaky-1.5.0.dmg`):
 
 ```bash
 UNIVERSAL=1 ./scripts/package_dmg.sh
