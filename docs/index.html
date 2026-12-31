@@ -417,7 +417,7 @@
         <span><b>macOS 11.0+</b></span>
         <span><b>Intel &amp; Apple Silicon</b></span>
         <span><b>Free</b> &amp; open source</span>
-        <span><b>24 models</b> · 9 languages</span>
+        <span><b>29 models</b> · 9 languages</span>
       </p>
     </div>
   </section>
@@ -459,7 +459,7 @@
   <section class="band on-paper" id="models" style="background:var(--paper-2);">
     <div class="wrap">
       <h2 class="display">Pick the model that fits your voice and your Mac.</h2>
-      <p class="sub">Twenty-four open-source models across nine languages, all running on-device. Sizes are download sizes and speeds are realtime factor (audio seconds per decode second) measured on this machine.</p>
+      <p class="sub">Twenty-nine open-source models across nine languages, all running on-device. Sizes are download sizes and speeds are realtime factor (audio seconds per decode second) measured on this machine unless marked as published.</p>
 
       <div class="label-sheet">
         <div class="owner">
@@ -529,6 +529,25 @@
 
         <div class="owner">
           <div class="owner-head">
+            <h3>Parakeet</h3>
+            <span>GGUF · 110M params · 90–229 MB · English</span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th scope="col">Model</th><th scope="col">Quantization</th><th scope="col" class="num">Size</th><th scope="col" class="num">Accuracy</th><th scope="col" class="num">Speed</th></tr></thead>
+              <tbody>
+                <tr><td class="name">Parakeet 110M English</td><td>F16</td><td class="num">229 MB</td><td class="num">~97.6%</td><td class="num">~149×</td></tr>
+                <tr><td class="name">Parakeet 110M English</td><td>Q8_0</td><td class="num">135 MB</td><td class="num">~97.6%</td><td class="num">~149×</td></tr>
+                <tr><td class="name">Parakeet 110M English</td><td>Q6_K</td><td class="num">112 MB</td><td class="num">~97.6%</td><td class="num">~149×</td></tr>
+                <tr><td class="name">Parakeet 110M English</td><td>Q5_K_M</td><td class="num">101 MB</td><td class="num">~97.5%</td><td class="num">~149×</td></tr>
+                <tr><td class="name">Parakeet 110M English</td><td>Q4_K_M</td><td class="num">90 MB</td><td class="num">~97.5%</td><td class="num">~149×</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="owner">
+          <div class="owner-head">
             <h3>Shruti</h3>
             <span>ONNX · ~32 MB · Hindi, English, Hinglish</span>
           </div>
@@ -543,7 +562,7 @@
         </div>
       </div>
 
-      <p class="table-note">Every model runs on-device. Pick one in Settings → Models, or sort the catalog there by size, accuracy or speed to compare on your own machine.</p>
+      <p class="table-note">Every model runs on-device. Pick one in Settings → Models, or sort the catalog there by size, accuracy or speed to compare on your own machine. Parakeet accuracy is 2.43–2.53% WER on LibriSpeech test-clean, and its speed is the author's published M4 CPU figure. Parakeet GGUF entries are a catalog preview: these files need a GGUF engine that this build does not include yet.</p>
     </div>
   </section>
 
@@ -580,7 +599,7 @@
         <div class="step">
           <div class="n">01</div>
           <h3>Download from Releases</h3>
-          <p>Open <a href="https://github.com/niteenautade/speaky/releases/latest">GitHub Releases</a> and grab <code>Speaky-1.6.0.dmg</code>, a universal build for Intel and Apple Silicon.</p>
+          <p>Open <a href="https://github.com/niteenautade/speaky/releases/latest">GitHub Releases</a> and grab <code>Speaky-1.6.1.dmg</code>, a universal build for Intel and Apple Silicon.</p>
         </div>
         <div class="step">
           <div class="n">02</div>
@@ -596,7 +615,7 @@
 
       <div class="install-foot">
         <span>Prefer to build it yourself? <a href="https://github.com/niteenautade/speaky#build--run-from-source">Build from source</a>.</span>
-        <span>Each release ships a <code>Speaky-1.6.0.dmg.sha256</code> checksum file.</span>
+        <span>Each release ships a <code>Speaky-1.6.1.dmg.sha256</code> checksum file.</span>
       </div>
     </div>
   </section>

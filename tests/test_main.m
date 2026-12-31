@@ -234,6 +234,7 @@ static void TestModelCatalogAndWhisperLinkage(void) {
     BOOL sawWhisper = NO;
     BOOL sawMoonshine = NO;
     BOOL sawShruti = NO;
+    BOOL sawParakeet = NO;
     for (ASRModelDescriptor *m in models) {
         assert(m.modelID.length > 0);
         assert(m.displayName.length > 0);
@@ -243,8 +244,24 @@ static void TestModelCatalogAndWhisperLinkage(void) {
         if (m.engineKind == ASREngineKindWhisperCpp) sawWhisper = YES;
         if (m.engineKind == ASREngineKindMoonshine) sawMoonshine = YES;
         if (m.engineKind == ASREngineKindShruti) sawShruti = YES;
+        if (m.engineKind == ASREngineKindParakeet) sawParakeet = YES;
     }
-    assert(sawTinyASR && sawWhisper && sawMoonshine && sawShruti);
+    assert(sawTinyASR && sawWhisper && sawMoonshine && sawShruti && sawParakeet);
+
+    // Every Parakeet entry is English and under the 250 MB cap, and uses a
+    // single GGUF file (not a model directory).
+    NSArray<NSString *> *parakeetIDs = @[@"parakeet-110m-f16", @"parakeet-110m-q8_0", @"parakeet-110m-q6_k",
+                                         @"parakeet-110m-q5_k_m", @"parakeet-110m-q4_k_m"];
+    for (NSString *pid in parakeetIDs) {
+        ASRModelDescriptor *p = [ModelCatalog modelWithID:pid];
+        assert(p != nil);
+        assert(p.engineKind == ASREngineKindParakeet);
+        assert([p.engineLabel isEqualToString:@"parakeet-gguf"]);
+        assert([p.languageCode isEqualToString:@"en"]);
+        assert(p.sizeBytes > 0 && p.sizeBytes < 250000000);
+        assert([p.localFilename hasSuffix:@".gguf"]);
+        assert([p.remoteURLString hasSuffix:p.localFilename]);
+    }
 
     ASRModelDescriptor *moonshine = [ModelCatalog modelWithID:@"moonshine-tiny-q8"];
     ASRModelDescriptor *shruti = [ModelCatalog modelWithID:@"shruti-hi"];

@@ -391,6 +391,13 @@
                 loaded = [[ShrutiASREngine alloc] initWithModelDirectoryURL:files.modelDirectoryURL
                                                                       modelID:model.modelID
                                                                         error:&loadErr];
+            } else if (model.engineKind == ASREngineKindParakeet) {
+                // Parakeet GGUF models are listed as a catalog preview. The
+                // vendored parakeet.cpp reads the older GGML format, so a
+                // GGUF loader engine is needed before these can run.
+                loadErr = [NSError errorWithDomain:@"com.speaky.app" code:1 userInfo:@{
+                    NSLocalizedDescriptionKey: @"Parakeet GGUF loading is not available in this build yet."
+                }];
             } else {
                 BOOL livePreviews = (model.estimatedRealtimeFactor >= 8.0);
                 loaded = [[WhisperASREngine alloc] initWithModelURL:files.asrURL

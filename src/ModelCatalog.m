@@ -25,6 +25,7 @@
             case ASREngineKindWhisperCpp: _engineLabel = @"whisper.cpp"; break;
             case ASREngineKindMoonshine: _engineLabel = @"moonshine"; break;
             case ASREngineKindShruti: _engineLabel = @"shruti-onnx"; break;
+            case ASREngineKindParakeet: _engineLabel = @"parakeet-gguf"; break;
         }
         _languageCode = [languageCode copy];
         _languageSummary = [languageSummary copy];
@@ -366,6 +367,80 @@
                                   speedTierSummary:@"Moderate"
                                    accuracySummary:@"Good (Hindi)"
                                     accuracyDetail:@"Shruti Hindi 55M ONNX • 20.1% FLEURS / 20.5% Monsoon WER • Hindi, English, Hinglish"],
+
+            // Parakeet TDT-CTC 110M (English) GGUF, under the 250 MB cap.
+            // These files use the transcribe.cpp GGUF layout; the vendored
+            // parakeet.cpp reads the older GGML format, so loading needs a
+            // new GGUF engine. They are listed in the catalog as a preview.
+            [[ASRModelDescriptor alloc] initWithID:@"parakeet-110m-f16"
+                                       displayName:@"Parakeet 110M English (F16)"
+                                        engineKind:ASREngineKindParakeet
+                                      languageCode:@"en"
+                                   languageSummary:@"English"
+                                   remoteURLString:@"https://huggingface.co/handy-computer/parakeet-tdt_ctc-110m-gguf/resolve/main/parakeet-tdt_ctc-110m-F16.gguf"
+                                     localFilename:@"parakeet-tdt_ctc-110m-F16.gguf"
+                                         isGzipped:NO
+                                         sizeBytes:229334560
+                           estimatedRealtimeFactor:149.0
+                                  speedTierSummary:@"Ultra Fast"
+                                   accuracySummary:@"~97.6% (High)"
+                                    accuracyDetail:@"2.43% WER (LibriSpeech test-clean) • Parakeet TDT-CTC 110M GGUF • English • ~149× RT on M4 CPU (published)"],
+
+            [[ASRModelDescriptor alloc] initWithID:@"parakeet-110m-q8_0"
+                                       displayName:@"Parakeet 110M English (Q8_0)"
+                                        engineKind:ASREngineKindParakeet
+                                      languageCode:@"en"
+                                   languageSummary:@"English"
+                                   remoteURLString:@"https://huggingface.co/handy-computer/parakeet-tdt_ctc-110m-gguf/resolve/main/parakeet-tdt_ctc-110m-Q8_0.gguf"
+                                     localFilename:@"parakeet-tdt_ctc-110m-Q8_0.gguf"
+                                         isGzipped:NO
+                                         sizeBytes:135373280
+                           estimatedRealtimeFactor:149.0
+                                  speedTierSummary:@"Ultra Fast"
+                                   accuracySummary:@"~97.6% (High)"
+                                    accuracyDetail:@"2.43% WER (LibriSpeech test-clean) • Parakeet TDT-CTC 110M GGUF • English • ~149× RT on M4 CPU (published)"],
+
+            [[ASRModelDescriptor alloc] initWithID:@"parakeet-110m-q6_k"
+                                       displayName:@"Parakeet 110M English (Q6_K)"
+                                        engineKind:ASREngineKindParakeet
+                                      languageCode:@"en"
+                                   languageSummary:@"English"
+                                   remoteURLString:@"https://huggingface.co/handy-computer/parakeet-tdt_ctc-110m-gguf/resolve/main/parakeet-tdt_ctc-110m-Q6_K.gguf"
+                                     localFilename:@"parakeet-tdt_ctc-110m-Q6_K.gguf"
+                                         isGzipped:NO
+                                         sizeBytes:112311264
+                           estimatedRealtimeFactor:149.0
+                                  speedTierSummary:@"Ultra Fast"
+                                   accuracySummary:@"~97.6% (High)"
+                                    accuracyDetail:@"2.44% WER (LibriSpeech test-clean) • Parakeet TDT-CTC 110M GGUF • English • ~149× RT on M4 CPU (published)"],
+
+            [[ASRModelDescriptor alloc] initWithID:@"parakeet-110m-q5_k_m"
+                                       displayName:@"Parakeet 110M English (Q5_K_M)"
+                                        engineKind:ASREngineKindParakeet
+                                      languageCode:@"en"
+                                   languageSummary:@"English"
+                                   remoteURLString:@"https://huggingface.co/handy-computer/parakeet-tdt_ctc-110m-gguf/resolve/main/parakeet-tdt_ctc-110m-Q5_K_M.gguf"
+                                     localFilename:@"parakeet-tdt_ctc-110m-Q5_K_M.gguf"
+                                         isGzipped:NO
+                                         sizeBytes:101335520
+                           estimatedRealtimeFactor:149.0
+                                  speedTierSummary:@"Ultra Fast"
+                                   accuracySummary:@"~97.5% (High)"
+                                    accuracyDetail:@"2.47% WER (LibriSpeech test-clean) • Parakeet TDT-CTC 110M GGUF • English • ~149× RT on M4 CPU (published)"],
+
+            [[ASRModelDescriptor alloc] initWithID:@"parakeet-110m-q4_k_m"
+                                       displayName:@"Parakeet 110M English (Q4_K_M)"
+                                        engineKind:ASREngineKindParakeet
+                                      languageCode:@"en"
+                                   languageSummary:@"English"
+                                   remoteURLString:@"https://huggingface.co/handy-computer/parakeet-tdt_ctc-110m-gguf/resolve/main/parakeet-tdt_ctc-110m-Q4_K_M.gguf"
+                                     localFilename:@"parakeet-tdt_ctc-110m-Q4_K_M.gguf"
+                                         isGzipped:NO
+                                         sizeBytes:89989600
+                           estimatedRealtimeFactor:149.0
+                                  speedTierSummary:@"Ultra Fast"
+                                   accuracySummary:@"~97.5% (High)"
+                                    accuracyDetail:@"2.53% WER (LibriSpeech test-clean) • Parakeet TDT-CTC 110M GGUF • English • ~149× RT on M4 CPU (published)"],
 
             [[ASRModelDescriptor alloc] initWithID:@"tinyasr-fr-de"
                                        displayName:@"TinyASR French / German"

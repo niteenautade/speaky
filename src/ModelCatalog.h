@@ -7,6 +7,7 @@ typedef NS_ENUM(NSInteger, ASREngineKind) {
     ASREngineKindWhisperCpp = 1,
     ASREngineKindMoonshine = 2,
     ASREngineKindShruti = 3,
+    ASREngineKindParakeet = 4, // GGUF catalog preview; needs a GGUF loader engine
 };
 
 @interface ASRModelDescriptor : NSObject

@@ -237,7 +237,7 @@ didFinishDownloadingToURL:(NSURL *)location {
     mainSpec.isGzipped = model.isGzipped;
     mainSpec.expectedBytes = model.sizeBytes;
 
-    if (model.engineKind == ASREngineKindWhisperCpp) {
+    if (model.engineKind == ASREngineKindWhisperCpp || model.engineKind == ASREngineKindParakeet) {
         return @[mainSpec];
     }
 

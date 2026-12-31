@@ -24,7 +24,7 @@
 The fastest way to install: download the prebuilt universal app, no toolchain needed.
 
 1. Open **[GitHub Releases → latest](https://github.com/niteenautade/speaky/releases/latest)**.
-2. Download **`Speaky-1.6.0.dmg`** (universal binary — Intel &amp; Apple Silicon, macOS 11.0+).
+2. Download **`Speaky-1.6.1.dmg`** (universal binary — Intel &amp; Apple Silicon, macOS 11.0+).
 3. Double-click the `.dmg`, then drag **Speaky** into your **Applications** folder.
 4. Launch Speaky and grant **Microphone** and **Accessibility** when macOS asks
    (System Settings → Privacy &amp; Security). Accessibility is required to type at your cursor.
@@ -37,17 +37,17 @@ If the build is quarantined, clear it with:
 xattr -dr com.apple.quarantine /Applications/Speaky.app
 ```
 
-Each release also publishes **`Speaky-1.6.0.dmg.sha256`** so you can verify the download:
+Each release also publishes **`Speaky-1.6.1.dmg.sha256`** so you can verify the download:
 
 ```bash
-shasum -a 256 -c Speaky-1.6.0.dmg.sha256
+shasum -a 256 -c Speaky-1.6.1.dmg.sha256
 ```
 
 ## Features
 
 - **Option (`⌥`) Push-to-Talk**: Hold `Option` to speak, release to insert punctuated text at your cursor.
 - **Shortcut-Safe**: Pressing another key (e.g. `⌥⌫`, `⌥←`) or another modifier while holding `Option` immediately cancels dictation so normal macOS shortcuts keep working.
-- **Multi-Model Catalog (Settings → Models)**: Search, filter by language, sort by size / accuracy / speed, download, switch, benchmark, and delete open-source ASR models (`tinyasr` INT4 Zipformer, `whisper.cpp` GGML, **Moonshine** Tiny/Base ONNX in English, Japanese, Mandarin, Arabic, Korean, French, Vietnamese and Ukrainian, and **Shruti Hindi** Hindi/English/Hinglish ONNX) with **Size**, **Accuracy**, and **Speed (`× realtime`)** displayed.
+- **Multi-Model Catalog (Settings → Models)**: Search, filter by language, sort by size / accuracy / speed, download, switch, benchmark, and delete open-source ASR models (`tinyasr` INT4 Zipformer, `whisper.cpp` GGML, **Moonshine** Tiny/Base ONNX in English, Japanese, Mandarin, Arabic, Korean, French, Vietnamese and Ukrainian, **Shruti Hindi** Hindi/English/Hinglish ONNX, and **Parakeet 110M English** GGUF preview entries) with **Size**, **Accuracy**, and **Speed (`× realtime`)** displayed.
 - **Full Live Transcript Pill**: Auto-expanding, scrollable floating HUD pill that displays the complete live transcript while speaking long sentences.
 - **Adaptive Speech Gain**: Built-in DC filter + automatic gain control (`Auto Gain` / `Extra Boost (+26 dB)`) for soft-spoken voices and quiet microphones.
 - **Custom Dictionary (Settings → Dictionary)**: Add custom names, jargon, or `"Misheard → Correct"` rules to bias ASR decoding (`tinyasr` context biasing + `whisper.cpp` prompt) and auto-correct live & final transcripts.
@@ -59,7 +59,7 @@ shasum -a 256 -c Speaky-1.6.0.dmg.sha256
 
 ## Supported ASR models
 
-24 open-source models, all running on-device. Sizes are download sizes; speed is realtime factor (audio seconds per decode second), measured on this Mac. Pick one in **Settings → Models**.
+29 open-source models, all running on-device. Sizes are download sizes; speed is realtime factor (audio seconds per decode second), measured on this Mac unless noted. Pick one in **Settings → Models**.
 
 **TinyASR** — Zipformer, INT4, ~32 MB, ~45× realtime
 
@@ -105,6 +105,18 @@ shasum -a 256 -c Speaky-1.6.0.dmg.sha256
 | --- | --- | ---: | ---: | ---: |
 | Shruti Hindi | Hindi, English, Hinglish | 32.1 MB | Good (Hindi) | 4× |
 
+**Parakeet** — NVIDIA TDT-CTC 110M, GGUF English, under 250 MB
+
+| Model | Quantization | Size | Accuracy | Speed |
+| --- | --- | ---: | ---: | ---: |
+| Parakeet 110M English | F16 | 229 MB | ~97.6% (2.43% WER, LibriSpeech test-clean) | ~149× (M4 CPU) |
+| Parakeet 110M English | Q8_0 | 135 MB | ~97.6% (2.43% WER) | ~149× (M4 CPU) |
+| Parakeet 110M English | Q6_K | 112 MB | ~97.6% (2.44% WER) | ~149× (M4 CPU) |
+| Parakeet 110M English | Q5_K_M | 101 MB | ~97.5% (2.47% WER) | ~149× (M4 CPU) |
+| Parakeet 110M English | Q4_K_M | 90 MB | ~97.5% (2.53% WER) | ~149× (M4 CPU) |
+
+Parakeet GGUF is listed in the catalog as a preview. These files use the transcribe.cpp GGUF layout. The vendored `parakeet.cpp` reads the older GGML format, so loading needs a new GGUF engine, which this build does not include yet. Accuracy and speed come from the model author's published figures.
+
 ## Screenshots
 
 | General | Models |
@@ -130,7 +142,7 @@ Install directly to `/Applications/Speaky.app` and launch:
 ./scripts/install.sh
 ```
 
-Or build a universal drag-and-drop macOS `.dmg` installer (`build/Speaky-1.6.0.dmg`):
+Or build a universal drag-and-drop macOS `.dmg` installer (`build/Speaky-1.6.1.dmg`):
 
 ```bash
 UNIVERSAL=1 ./scripts/package_dmg.sh
