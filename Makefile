@@ -147,7 +147,7 @@ $(BUILD_DIR)/Speaky-$(ARCH): $(TINYASR_LIB) $(CLEANUP_LIB) $(WHISPER_LIB) $(APP_
 
 app: $(BUILD_DIR)/Speaky-$(ARCH)
 
-test: $(TINYASR_LIB) $(CLEANUP_LIB) $(WHISPER_LIB) $(CORE_OBJS) tests/test_main.m
+test: $(TINYASR_LIB) $(CLEANUP_LIB) $(WHISPER_LIB) $(TEST_OBJS) tests/test_main.m
 	@mkdir -p $(BUILD_DIR)
 	$(CXX) $(OBJC_FLAGS) $(INCLUDES) $(TEST_OBJS) tests/test_main.m $(filter-out -Lvendor/onnxruntime/lib -lonnxruntime,$(LDFLAGS)) -o $(BUILD_DIR)/test_runner
 	$(BUILD_DIR)/test_runner
