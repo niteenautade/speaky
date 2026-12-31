@@ -13,6 +13,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy, nullable) void (^onDownloadModel)(ASRModelDescriptor *model);
 @property (nonatomic, copy, nullable) void (^onDeleteModel)(ASRModelDescriptor *model);
 @property (nonatomic, copy, nullable) void (^onBenchmarkActiveModel)(void);
+@property (nonatomic, copy, nullable) void (^onDownloadT5Grammar)(void);
+@property (nonatomic, copy, nullable) void (^onDeleteT5Grammar)(void);
 
 - (instancetype)initWithSettings:(AppSettings *)settings modelStore:(ModelStore *)modelStore;
 - (void)showAndFocus;
@@ -21,6 +23,7 @@ NS_ASSUME_NONNULL_BEGIN
                         micPermission:(BOOL)micGranted
                          axPermission:(BOOL)axGranted;
 - (void)setDownloadProgress:(double)fraction status:(NSString *)status forModelID:(nullable NSString *)modelID;
+- (void)setT5GrammarProgress:(double)fraction status:(nullable NSString *)status downloading:(BOOL)downloading;
 - (void)setBenchmarkStatus:(nullable NSString *)status running:(BOOL)running;
 
 @end

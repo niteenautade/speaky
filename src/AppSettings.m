@@ -10,6 +10,7 @@ static NSString *const kMicGainModeKey = @"micGainMode";
 static NSString *const kPreferredInputDeviceUIDKey = @"preferredInputDeviceUID";
 static NSString *const kSelectedModelIDKey = @"selectedModelID";
 static NSString *const kMeasuredRTFKey = @"measuredRTFByModel";
+static NSString *const kGrammarCleanupModeKey = @"grammarCleanupMode";
 static NSString *const kDictionaryEntriesKey = @"dictionaryEntries";
 
 @implementation AppSettings {
@@ -132,6 +133,21 @@ static NSString *const kDictionaryEntriesKey = @"dictionaryEntries";
     [_defaults setObject:selectedModelID forKey:kSelectedModelIDKey];
 }
 
+- (GrammarCleanupMode)grammarCleanupMode {
+    if ([_defaults objectForKey:kGrammarCleanupModeKey] == nil) {
+        return GrammarCleanupModeNone;
+    }
+    NSInteger v = [_defaults integerForKey:kGrammarCleanupModeKey];
+    if (v < GrammarCleanupModeNone || v > GrammarCleanupModeT5Tiny) {
+        return GrammarCleanupModeNone;
+    }
+    return (GrammarCleanupMode)v;
+}
+
+- (void)setGrammarCleanupMode:(GrammarCleanupMode)grammarCleanupMode {
+    [_defaults setInteger:grammarCleanupMode forKey:kGrammarCleanupModeKey];
+}
+
 - (double)measuredRealtimeFactorForModelID:(NSString *)modelID {
     NSDictionary *dict = [_defaults dictionaryForKey:kMeasuredRTFKey];
     NSNumber *num = dict[modelID];
@@ -215,6 +231,14 @@ static NSString *const kDictionaryEntriesKey = @"dictionaryEntries";
         case MicGainModeAuto: return @"Auto Gain (Recommended)";
         case MicGainModeHighBoost: return @"Extra Boost (+26 dB)";
         case MicGainModeOff: return @"Off (Raw Mic)";
+    }
+}
+
++ (NSString *)displayNameForGrammarCleanupMode:(GrammarCleanupMode)mode {
+    switch (mode) {
+        case GrammarCleanupModeNone: return @"None (Off)";
+        case GrammarCleanupModeHarper: return @"Harper (Offline Rules, Instant)";
+        case GrammarCleanupModeT5Tiny: return @"T5-Efficient-Tiny Grammar (~35 MB AI)";
     }
 }
 

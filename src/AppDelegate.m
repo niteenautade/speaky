@@ -4,6 +4,7 @@
 #import "AppSettings.h"
 #import "AudioCapture.h"
 #import "FloatingHUD.h"
+#import "GrammarCleanupEngine.h"
 #import "ModelCatalog.h"
 #import "ModelStore.h"
 #import "OptionKeyMonitor.h"
@@ -26,6 +27,8 @@
     StatusBarController *_statusBar;
     SettingsWindowController *_settingsWindow;
     OptionKeyMonitor *_keyMonitor;
+    GrammarCleanupEngine *_cleanupEngine;
+    BOOL _isDownloadingT5;
 
     id<ASREngine> _engine;
     ASRModelDescriptor *_activeModel;
@@ -49,8 +52,12 @@
     _hud = [[FloatingHUDController alloc] init];
     _statusBar = [[StatusBarController alloc] initWithSettings:_settings];
     _keyMonitor = [[OptionKeyMonitor alloc] initWithChoice:_settings.optionKeyChoice];
+    _cleanupEngine = [[GrammarCleanupEngine alloc] init];
     _latestPreview = @"";
     _activeModel = [ModelCatalog modelWithID:_settings.selectedModelID] ?: [ModelCatalog allModels].firstObject;
+    if (_settings.grammarCleanupMode == GrammarCleanupModeT5Tiny) {
+        [_cleanupEngine preloadT5IfAvailableWithModelStore:_modelStore];
+    }
 
     __weak typeof(self) weakSelf = self;
     _statusBar.onSettingsChanged = ^{
@@ -167,6 +174,12 @@
         _settingsWindow.onBenchmarkActiveModel = ^{
             [weakSelf benchmarkActiveModel];
         };
+        _settingsWindow.onDownloadT5Grammar = ^{
+            [weakSelf downloadT5GrammarModel];
+        };
+        _settingsWindow.onDeleteT5Grammar = ^{
+            [weakSelf deleteT5GrammarModel];
+        };
     }
     [_settingsWindow refreshStateWithActiveModelID:_activeModel.modelID
                                       modelsLoaded:(_engine != nil)
@@ -198,6 +211,53 @@
 - (void)loadActiveModel {
     ASRModelDescriptor *target = [ModelCatalog modelWithID:_settings.selectedModelID] ?: [ModelCatalog allModels].firstObject;
     [self downloadModel:target activateWhenDone:YES];
+}
+
+- (void)downloadT5GrammarModel {
+    if (_isDownloadingT5) return;
+    _isDownloadingT5 = YES;
+    [_settingsWindow setT5GrammarProgress:0.0 status:@"Starting download…" downloading:YES];
+
+    __weak typeof(self) weakSelf = self;
+    [_modelStore ensureT5GrammarAvailableWithProgress:^(double fraction, NSString *status) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            __strong typeof(weakSelf) s = weakSelf;
+            if (!s) return;
+            [s->_settingsWindow setT5GrammarProgress:fraction status:status downloading:(fraction < 1.0)];
+        });
+    } completion:^(NSURL * _Nullable modelDir, NSError * _Nullable error) {
+        if (!error && modelDir) {
+            [weakSelf preloadT5AfterDownload];
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            __strong typeof(weakSelf) s = weakSelf;
+            if (!s) return;
+            s->_isDownloadingT5 = NO;
+            if (error || !modelDir) {
+                TinyLog(@"T5 grammar download failed: %@", error.localizedDescription);
+                [s->_settingsWindow setT5GrammarProgress:0.0
+                                                 status:(error.localizedDescription ?: @"T5 download failed")
+                                            downloading:NO];
+            } else {
+                [s->_settingsWindow setT5GrammarProgress:1.0 status:@"T5 AI model ready" downloading:NO];
+            }
+        });
+    }];
+}
+
+- (void)preloadT5AfterDownload {
+    [_cleanupEngine preloadT5IfAvailableWithModelStore:_modelStore];
+}
+
+- (void)deleteT5GrammarModel {
+    if (_isDownloadingT5) return;
+    [_cleanupEngine unloadT5Model];
+    NSError *err = nil;
+    if (![_modelStore deleteT5GrammarWithError:&err]) {
+        [_settingsWindow setT5GrammarProgress:0.0 status:(err.localizedDescription ?: @"Failed to remove T5") downloading:NO];
+    } else {
+        [_settingsWindow setT5GrammarProgress:0.0 status:@"Removed T5 model" downloading:NO];
+    }
 }
 
 - (void)switchToModel:(ASRModelDescriptor *)model {
@@ -527,44 +587,69 @@
             if (!s) return;
 
             NSString *rawCleaned = [finalText stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
-            NSString *cleaned = [WordDictionary applyEntries:s->_settings.dictionaryEntries toText:rawCleaned];
-            if (cleaned.length > 0 && audioSeconds >= 0.4 && decodeSeconds > 0.001) {
+            NSString *dictApplied = [WordDictionary applyEntries:s->_settings.dictionaryEntries toText:rawCleaned];
+            GrammarCleanupMode grammarMode = s->_settings.grammarCleanupMode;
+
+            void (^finishDelivery)(NSString *finalOutput) = ^(NSString *finalOutput) {
+                [s updatePermissionUI];
+                if (finalOutput.length == 0) {
+                    if (bytes == 0) {
+                        [s->_hud showError:@"No audio captured from microphone"];
+                    } else if (s->_settings.showFloatingHUD) {
+                        [s->_hud showHidden];
+                    }
+                    return;
+                }
+
+                if (s->_settings.showFloatingHUD) {
+                    [s->_hud showHidden];
+                }
+
+                [s->_statusBar setLastTranscript:finalOutput];
+                if (!s->_permissions.hasAccessibilityPermission) {
+                    NSPasteboard *pb = [NSPasteboard generalPasteboard];
+                    [pb clearContents];
+                    [pb setString:finalOutput forType:NSPasteboardTypeString];
+                    [s->_hud showError:@"Copied to clipboard (enable Accessibility)"];
+                    return;
+                }
+
+                [TextInjector insertText:finalOutput mode:s->_settings.textInsertMode];
+                if (s->_settings.playFeedbackSounds) {
+                    [[NSSound soundNamed:@"Pop"] play];
+                }
+            };
+
+            if (dictApplied.length > 0 && audioSeconds >= 0.4 && decodeSeconds > 0.001) {
                 double rtf = audioSeconds / decodeSeconds;
                 [s->_settings setMeasuredRealtimeFactor:rtf forModelID:sessionModelID];
                 TinyLog(@"Transcription finished (%@, %.1f× RT): length=%lu text=\"%@\"",
-                        sessionModelID, rtf, (unsigned long)cleaned.length, cleaned);
+                        sessionModelID, rtf, (unsigned long)dictApplied.length, dictApplied);
             } else {
                 TinyLog(@"Transcription finished (%@): length=%lu text=\"%@\"",
-                        sessionModelID, (unsigned long)cleaned.length, cleaned);
+                        sessionModelID, (unsigned long)dictApplied.length, dictApplied);
             }
 
-            [s updatePermissionUI];
-            if (cleaned.length == 0) {
-                if (bytes == 0) {
-                    [s->_hud showError:@"No audio captured from microphone"];
-                } else if (s->_settings.showFloatingHUD) {
-                    [s->_hud showHidden];
-                }
+            if (dictApplied.length == 0 || grammarMode == GrammarCleanupModeNone) {
+                finishDelivery(dictApplied);
                 return;
             }
 
-            if (s->_settings.showFloatingHUD) {
-                [s->_hud showHidden];
-            }
-
-            [s->_statusBar setLastTranscript:cleaned];
-            if (!s->_permissions.hasAccessibilityPermission) {
-                NSPasteboard *pb = [NSPasteboard generalPasteboard];
-                [pb clearContents];
-                [pb setString:cleaned forType:NSPasteboardTypeString];
-                [s->_hud showError:@"Copied to clipboard (enable Accessibility)"];
-                return;
-            }
-
-            [TextInjector insertText:cleaned mode:s->_settings.textInsertMode];
-            if (s->_settings.playFeedbackSounds) {
-                [[NSSound soundNamed:@"Pop"] play];
-            }
+            [s->_cleanupEngine cleanupText:dictApplied
+                                      mode:grammarMode
+                                modelStore:s->_modelStore
+                                completion:^(NSString *polished, double cleanupMs) {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    __strong typeof(weakSelf) s2 = weakSelf;
+                    if (!s2) return;
+                    NSString *finalOut = [WordDictionary applyEntries:s2->_settings.dictionaryEntries
+                                                               toText:polished];
+                    TinyLog(@"Grammar cleanup (%@) took %.1f ms: \"%@\" -> \"%@\"",
+                            [AppSettings displayNameForGrammarCleanupMode:grammarMode],
+                            cleanupMs, dictApplied, finalOut);
+                    finishDelivery(finalOut);
+                });
+            }];
         });
     }];
 }

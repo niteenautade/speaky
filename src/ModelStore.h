@@ -35,6 +35,12 @@ typedef void (^ModelDownloadCompletionBlock)(ModelFiles * _Nullable files, NSErr
                     progress:(ModelDownloadProgressBlock)progress
                   completion:(ModelDownloadCompletionBlock)completion;
 
+- (NSURL *)t5GrammarDirectory;
+- (BOOL)isT5GrammarDownloaded;
+- (void)ensureT5GrammarAvailableWithProgress:(ModelDownloadProgressBlock)progress
+                                  completion:(void (^)(NSURL * _Nullable modelDir, NSError * _Nullable error))completion;
+- (BOOL)deleteT5GrammarWithError:(NSError * _Nullable * _Nullable)error;
+
 @end
 
 NS_ASSUME_NONNULL_END

@@ -1,0 +1,30 @@
+#ifndef SPEAKY_CLEANUP_H
+#define SPEAKY_CLEANUP_H
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct SpeakyT5Model SpeakyT5Model;
+
+// Cleans English grammar/spelling using offline Harper rules.
+// Caller must free returned string with speaky_cleanup_free_str().
+char *speaky_harper_cleanup(const char *text);
+
+// Loads T5-Efficient-Tiny quantized ONNX model from a directory containing
+// encoder_model_quant.onnx, init_decoder_quant.onnx, and tokenizer.json.
+// Returns NULL if loading fails.
+SpeakyT5Model *speaky_t5_load(const char *model_dir);
+
+// Cleans text using the loaded T5 model.
+// Caller must free returned string with speaky_cleanup_free_str().
+char *speaky_t5_cleanup(const SpeakyT5Model *model, const char *text);
+
+void speaky_t5_free(SpeakyT5Model *model);
+void speaky_cleanup_free_str(char *s);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif // SPEAKY_CLEANUP_H

@@ -8,6 +8,7 @@
 #import "AppSettings.h"
 #import "AudioGainProcessor.h"
 #import "AudioResampler.h"
+#import "GrammarCleanupEngine.h"
 #import "GzipDecoder.h"
 #import "ModelCatalog.h"
 #import "ModelStore.h"
@@ -280,6 +281,71 @@ static void TestWordDictionary(void) {
     printf("[PASS] WordDictionary & AppSettings dictionary persistence tests\n");
 }
 
+static void TestGrammarCleanupAndSettings(void) {
+    NSUserDefaults *suite = [[NSUserDefaults alloc] initWithSuiteName:@"com.speaky.grammar.tests"];
+    [suite removePersistentDomainForName:@"com.speaky.grammar.tests"];
+    AppSettings *settings = [[AppSettings alloc] initWithUserDefaults:suite];
+    assert(settings.grammarCleanupMode == GrammarCleanupModeNone);
+    settings.grammarCleanupMode = GrammarCleanupModeHarper;
+    assert(settings.grammarCleanupMode == GrammarCleanupModeHarper);
+    settings.grammarCleanupMode = GrammarCleanupModeT5Tiny;
+    assert(settings.grammarCleanupMode == GrammarCleanupModeT5Tiny);
+    [suite removePersistentDomainForName:@"com.speaky.grammar.tests"];
+
+    GrammarCleanupEngine *engine = [[GrammarCleanupEngine alloc] init];
+    ModelStore *store = [[ModelStore alloc] initWithModelsDirectory:[NSURL fileURLWithPath:@"/tmp/nonexistent-speaky-models" isDirectory:YES]];
+
+    // Mode None must pass text through unchanged.
+    NSString *noneOut = [engine cleanupSync:@"she dont have a apple" mode:GrammarCleanupModeNone modelStore:store elapsedMs:NULL];
+    assert([noneOut isEqualToString:@"she dont have a apple"]);
+
+    // Mode Harper must apply offline rule & spelling corrections.
+    NSString *harperOut = [engine cleanupSync:@"she dont know where they is going" mode:GrammarCleanupModeHarper modelStore:store elapsedMs:NULL];
+    assert([harperOut isEqualToString:@"She don't know where they are going"]);
+
+    NSString *articleOut = [GrammarCleanupEngine cleanupWithHarper:@"i have an apple and a orange"];
+    assert([articleOut isEqualToString:@"I have an apple and an orange"]);
+
+    // Mode T5 with missing model directory gracefully falls back without losing text.
+    NSString *fallbackOut = [engine cleanupSync:@"i goes to store" mode:GrammarCleanupModeT5Tiny modelStore:store elapsedMs:NULL];
+    assert([fallbackOut isEqualToString:@"i goes to store"]);
+
+    // If probe T5 models exist on disk, exercise real end-to-end T5 inference through FFI too.
+    NSString *probeDir = @"/tmp/probe_cleanup/models";
+    NSFileManager *fm = [NSFileManager defaultManager];
+    if ([fm fileExistsAtPath:[probeDir stringByAppendingPathComponent:@"enc.onnx"]]) {
+        // Note: ModelStore expects HuggingFace filenames; run direct C FFI via staged symlinks if present
+        NSString *stagedDir = @"/tmp/speaky_t5_test_stage";
+        [fm createDirectoryAtPath:stagedDir withIntermediateDirectories:YES attributes:nil error:nil];
+        [fm removeItemAtPath:[stagedDir stringByAppendingPathComponent:@"encoder_model_quant.onnx"] error:nil];
+        [fm removeItemAtPath:[stagedDir stringByAppendingPathComponent:@"init_decoder_quant.onnx"] error:nil];
+        [fm removeItemAtPath:[stagedDir stringByAppendingPathComponent:@"tokenizer.json"] error:nil];
+        [fm createSymbolicLinkAtPath:[stagedDir stringByAppendingPathComponent:@"encoder_model_quant.onnx"]
+                 withDestinationPath:[probeDir stringByAppendingPathComponent:@"enc.onnx"] error:nil];
+        [fm createSymbolicLinkAtPath:[stagedDir stringByAppendingPathComponent:@"init_decoder_quant.onnx"]
+                 withDestinationPath:[probeDir stringByAppendingPathComponent:@"dec.onnx"] error:nil];
+        [fm createSymbolicLinkAtPath:[stagedDir stringByAppendingPathComponent:@"tokenizer.json"]
+                 withDestinationPath:[probeDir stringByAppendingPathComponent:@"tok.json"] error:nil];
+
+        ModelStore *stagedStore = [[ModelStore alloc] initWithModelsDirectory:[NSURL fileURLWithPath:@"/tmp" isDirectory:YES]];
+        // stagedStore t5GrammarDirectory = /tmp/t5-gec
+        [fm removeItemAtPath:stagedStore.t5GrammarDirectory.path error:nil];
+        [fm moveItemAtPath:stagedDir toPath:stagedStore.t5GrammarDirectory.path error:nil];
+        assert([stagedStore isT5GrammarDownloaded]);
+
+        double ms = 0.0;
+        NSString *t5Out = [engine cleanupSync:@"i goes to the store yesterday and buyed an apple"
+                                         mode:GrammarCleanupModeT5Tiny
+                                   modelStore:stagedStore
+                                    elapsedMs:&ms];
+        printf("  T5 GEC probe output (%.0f ms): \"%s\"\n", ms, t5Out.UTF8String);
+        assert([t5Out isEqualToString:@"I went to the store yesterday and bought an apple."]);
+        [fm removeItemAtPath:stagedStore.t5GrammarDirectory.path error:nil];
+    }
+
+    printf("[PASS] GrammarCleanupEngine & AppSettings grammar mode tests\n");
+}
+
 int main(int argc, const char *argv[]) {
     @autoreleasepool {
         TestOptionKeyStateMachine();
@@ -289,6 +355,7 @@ int main(int argc, const char *argv[]) {
         TestModelCatalogAndWhisperLinkage();
         TestAudioGainProcessor();
         TestWordDictionary();
+        TestGrammarCleanupAndSettings();
         printf("All tests passed.\n");
     }
     return 0;

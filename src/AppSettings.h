@@ -20,6 +20,12 @@ typedef NS_ENUM(NSInteger, MicGainMode) {
     MicGainModeOff = 2,
 };
 
+typedef NS_ENUM(NSInteger, GrammarCleanupMode) {
+    GrammarCleanupModeNone = 0,
+    GrammarCleanupModeHarper = 1,
+    GrammarCleanupModeT5Tiny = 2,
+};
+
 @interface AppSettings : NSObject
 
 @property (nonatomic, assign) OptionKeyChoice optionKeyChoice;
@@ -30,6 +36,7 @@ typedef NS_ENUM(NSInteger, MicGainMode) {
 @property (nonatomic, assign) MicGainMode micGainMode;
 @property (nonatomic, copy, nullable) NSString *preferredInputDeviceUID;
 @property (nonatomic, copy) NSString *selectedModelID;
+@property (nonatomic, assign) GrammarCleanupMode grammarCleanupMode;
 @property (nonatomic, copy) NSArray<DictionaryEntry *> *dictionaryEntries;
 
 - (double)measuredRealtimeFactorForModelID:(NSString *)modelID;
@@ -41,6 +48,7 @@ typedef NS_ENUM(NSInteger, MicGainMode) {
 + (NSString *)displayNameForOptionKeyChoice:(OptionKeyChoice)choice;
 + (NSString *)displayNameForTextInsertMode:(TextInsertMode)mode;
 + (NSString *)displayNameForMicGainMode:(MicGainMode)mode;
++ (NSString *)displayNameForGrammarCleanupMode:(GrammarCleanupMode)mode;
 
 @end
 

@@ -20,6 +20,9 @@
     NSPopUpButton *_micGainPopup;
     NSPopUpButton *_insertModePopup;
     NSSegmentedControl *_beamControl;
+    NSPopUpButton *_grammarCleanupPopup;
+    NSButton *_t5ActionButton;
+    NSTextField *_t5StatusLabel;
     NSButton *_hudCheckbox;
     NSButton *_soundCheckbox;
     NSButton *_loginItemCheckbox;
@@ -50,11 +53,13 @@
     BOOL _micGranted;
     BOOL _axGranted;
     BOOL _benchmarkRunning;
+    BOOL _t5Downloading;
+    NSString *_t5StatusMessage;
 }
 
 - (instancetype)initWithSettings:(AppSettings *)settings modelStore:(ModelStore *)modelStore {
     NSWindow *window = [[NSWindow alloc]
-        initWithContentRect:NSMakeRect(0, 0, 620, 555)
+        initWithContentRect:NSMakeRect(0, 0, 620, 600)
                   styleMask:(NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable)
                     backing:NSBackingStoreBuffered
                       defer:NO];
@@ -115,6 +120,17 @@
         _modelsFooterLabel.stringValue = status.length > 0 ? status : @"";
     }
     [_modelsTable reloadData];
+}
+
+- (void)setT5GrammarProgress:(double)fraction status:(nullable NSString *)status downloading:(BOOL)downloading {
+    _t5Downloading = downloading;
+    if (downloading && status.length > 0) {
+        int pct = (int)llround(fraction * 100.0);
+        _t5StatusMessage = [NSString stringWithFormat:@"%@ (%d%%)", status, pct];
+    } else {
+        _t5StatusMessage = [status copy];
+    }
+    [self updateStatusLabels];
 }
 
 - (void)setBenchmarkStatus:(nullable NSString *)status running:(BOOL)running {
@@ -261,6 +277,33 @@
                                                            target:self
                                                            action:@selector(beamChanged:)];
 
+    _grammarCleanupPopup = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
+    GrammarCleanupMode cleanupModes[] = {
+        GrammarCleanupModeNone,
+        GrammarCleanupModeHarper,
+        GrammarCleanupModeT5Tiny,
+    };
+    for (size_t i = 0; i < 3; i++) {
+        [_grammarCleanupPopup addItemWithTitle:[AppSettings displayNameForGrammarCleanupMode:cleanupModes[i]]];
+        _grammarCleanupPopup.lastItem.tag = cleanupModes[i];
+    }
+    _grammarCleanupPopup.target = self;
+    _grammarCleanupPopup.action = @selector(grammarCleanupChanged:);
+
+    _t5StatusLabel = [NSTextField labelWithString:@""];
+    _t5StatusLabel.font = [NSFont systemFontOfSize:11];
+    _t5StatusLabel.textColor = [NSColor secondaryLabelColor];
+
+    _t5ActionButton = [NSButton buttonWithTitle:@"Download T5 Model" target:self action:@selector(t5ActionClicked:)];
+    _t5ActionButton.controlSize = NSControlSizeSmall;
+    _t5ActionButton.bezelStyle = NSBezelStyleRounded;
+
+    NSStackView *t5Row = [[NSStackView alloc] init];
+    t5Row.orientation = NSUserInterfaceLayoutOrientationHorizontal;
+    t5Row.spacing = 8;
+    [t5Row addArrangedSubview:_t5StatusLabel];
+    [t5Row addArrangedSubview:_t5ActionButton];
+
     _hudCheckbox = [NSButton checkboxWithTitle:@"Show floating pill HUD while dictating"
                                         target:self
                                         action:@selector(hudToggled:)];
@@ -274,6 +317,8 @@
     NSGridView *outputGrid = [NSGridView gridViewWithViews:@[
         @[[self fieldLabel:@"Text Insertion:"], _insertModePopup],
         @[[self fieldLabel:@"Decoding Speed:"], _beamControl],
+        @[[self fieldLabel:@"Grammar Cleanup:"], _grammarCleanupPopup],
+        @[[self fieldLabel:@""], t5Row],
         @[[self fieldLabel:@""], _hudCheckbox],
         @[[self fieldLabel:@""], _soundCheckbox],
         @[[self fieldLabel:@""], _loginItemCheckbox]
@@ -696,6 +741,7 @@
     [_optionKeyPopup selectItemWithTag:_settings.optionKeyChoice];
     [_micGainPopup selectItemWithTag:_settings.micGainMode];
     [_insertModePopup selectItemWithTag:_settings.textInsertMode];
+    [_grammarCleanupPopup selectItemWithTag:_settings.grammarCleanupMode];
     _beamControl.selectedSegment = (_settings.beamWidth <= 1) ? 1 : 0;
     _hudCheckbox.state = _settings.showFloatingHUD ? NSControlStateValueOn : NSControlStateValueOff;
     _soundCheckbox.state = _settings.playFeedbackSounds ? NSControlStateValueOn : NSControlStateValueOff;
@@ -738,6 +784,32 @@
 
     _grantPermsButton.hidden = (_micGranted && _axGranted);
     _benchmarkButton.enabled = (_modelsLoaded && !_benchmarkRunning);
+
+    BOOL t5Ready = [_modelStore isT5GrammarDownloaded];
+    if (_t5Downloading) {
+        _t5StatusLabel.stringValue = _t5StatusMessage.length > 0 ? _t5StatusMessage : @"Downloading T5 grammar model…";
+        _t5StatusLabel.textColor = [NSColor systemBlueColor];
+        _t5ActionButton.title = @"Downloading…";
+        _t5ActionButton.enabled = NO;
+    } else if (t5Ready) {
+        _t5StatusLabel.stringValue = @"T5 AI model downloaded (34.9 MB offline)";
+        _t5StatusLabel.textColor = [NSColor systemGreenColor];
+        _t5ActionButton.title = @"Remove T5 Model";
+        _t5ActionButton.enabled = YES;
+    } else if (_t5StatusMessage.length > 0) {
+        _t5StatusLabel.stringValue = _t5StatusMessage;
+        _t5StatusLabel.textColor = [NSColor secondaryLabelColor];
+        _t5ActionButton.title = @"Download T5 Model (~35 MB)";
+        _t5ActionButton.enabled = YES;
+    } else {
+        _t5StatusLabel.stringValue = (_settings.grammarCleanupMode == GrammarCleanupModeT5Tiny)
+            ? @"T5 model not downloaded yet — click Download"
+            : @"Harper is built in; T5 AI (~35 MB) downloads on demand";
+        _t5StatusLabel.textColor = (_settings.grammarCleanupMode == GrammarCleanupModeT5Tiny)
+            ? [NSColor systemOrangeColor] : [NSColor secondaryLabelColor];
+        _t5ActionButton.title = @"Download T5 Model (~35 MB)";
+        _t5ActionButton.enabled = YES;
+    }
 }
 
 #pragma mark - Actions
@@ -767,6 +839,26 @@
 - (void)beamChanged:(NSSegmentedControl *)sender {
     _settings.beamWidth = (sender.selectedSegment == 1) ? 1 : 4;
     if (self.onSettingsChanged) self.onSettingsChanged();
+}
+
+- (void)grammarCleanupChanged:(NSPopUpButton *)sender {
+    GrammarCleanupMode mode = (GrammarCleanupMode)sender.selectedTag;
+    _settings.grammarCleanupMode = mode;
+    _t5StatusMessage = nil;
+    [self updateStatusLabels];
+    if (mode == GrammarCleanupModeT5Tiny && ![_modelStore isT5GrammarDownloaded] && !_t5Downloading) {
+        if (self.onDownloadT5Grammar) self.onDownloadT5Grammar();
+    }
+    if (self.onSettingsChanged) self.onSettingsChanged();
+}
+
+- (void)t5ActionClicked:(id)sender {
+    if (_t5Downloading) return;
+    if ([_modelStore isT5GrammarDownloaded]) {
+        if (self.onDeleteT5Grammar) self.onDeleteT5Grammar();
+    } else {
+        if (self.onDownloadT5Grammar) self.onDownloadT5Grammar();
+    }
 }
 
 - (void)hudToggled:(NSButton *)sender {

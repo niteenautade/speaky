@@ -189,31 +189,107 @@ didFinishDownloadingToURL:(NSURL *)location {
     return @[mainSpec, vad, para];
 }
 
+- (NSURL *)t5GrammarDirectory {
+    return [_modelsDirectory URLByAppendingPathComponent:@"t5-gec" isDirectory:YES];
+}
+
+- (NSArray<ModelArtifactSpec *> *)t5ArtifactSpecs {
+    ModelArtifactSpec *enc = [[ModelArtifactSpec alloc] init];
+    enc.remoteURLString = @"https://huggingface.co/visheratin/t5-efficient-tiny-grammar-correction/resolve/main/encoder_model_quant.onnx";
+    enc.localFilename = @"encoder_model_quant.onnx";
+    enc.isGzipped = NO;
+    enc.expectedBytes = 11477401;
+
+    ModelArtifactSpec *dec = [[ModelArtifactSpec alloc] init];
+    dec.remoteURLString = @"https://huggingface.co/visheratin/t5-efficient-tiny-grammar-correction/resolve/main/init_decoder_quant.onnx";
+    dec.localFilename = @"init_decoder_quant.onnx";
+    dec.isGzipped = NO;
+    dec.expectedBytes = 20977764;
+
+    ModelArtifactSpec *tok = [[ModelArtifactSpec alloc] init];
+    tok.remoteURLString = @"https://huggingface.co/visheratin/t5-efficient-tiny-grammar-correction/resolve/main/tokenizer.json";
+    tok.localFilename = @"tokenizer.json";
+    tok.isGzipped = NO;
+    tok.expectedBytes = 2422164;
+
+    return @[enc, dec, tok];
+}
+
+- (BOOL)isT5GrammarDownloaded {
+    NSFileManager *fm = [NSFileManager defaultManager];
+    NSURL *dir = [self t5GrammarDirectory];
+    for (ModelArtifactSpec *spec in [self t5ArtifactSpecs]) {
+        NSURL *p = [dir URLByAppendingPathComponent:spec.localFilename];
+        NSDictionary *attrs = [fm attributesOfItemAtPath:p.path error:nil];
+        if (!attrs || [attrs[NSFileSize] longLongValue] <= 0) {
+            return NO;
+        }
+    }
+    return YES;
+}
+
+- (BOOL)deleteT5GrammarWithError:(NSError **)error {
+    NSURL *dir = [self t5GrammarDirectory];
+    if (![[NSFileManager defaultManager] fileExistsAtPath:dir.path]) {
+        return YES;
+    }
+    return [[NSFileManager defaultManager] removeItemAtURL:dir error:error];
+}
+
 - (void)ensureModelsAvailableWithProgress:(ModelDownloadProgressBlock)progress
                                completion:(ModelDownloadCompletionBlock)completion {
     ASRModelDescriptor *def = [ModelCatalog modelWithID:[ModelCatalog defaultModelID]];
     [self ensureModelAvailable:def progress:progress completion:completion];
 }
 
+- (void)ensureT5GrammarAvailableWithProgress:(ModelDownloadProgressBlock)progress
+                                  completion:(void (^)(NSURL * _Nullable modelDir, NSError * _Nullable error))completion {
+    NSURL *dir = [self t5GrammarDirectory];
+    if ([self isT5GrammarDownloaded]) {
+        progress(1.0, @"T5 grammar model ready");
+        completion(dir, nil);
+        return;
+    }
+    [self downloadArtifactSpecs:[self t5ArtifactSpecs]
+                    toDirectory:dir
+                   readyMessage:@"T5 grammar model ready"
+                       progress:progress
+                     completion:^(NSError * _Nullable error) {
+        completion(error ? nil : dir, error);
+    }];
+}
+
 - (void)ensureModelAvailable:(ASRModelDescriptor *)model
                     progress:(ModelDownloadProgressBlock)progress
                   completion:(ModelDownloadCompletionBlock)completion {
+    ModelFiles *files = [self modelFilesForDescriptor:model];
+    if (files.allExist) {
+        progress(1.0, @"Models ready");
+        completion(files, nil);
+        return;
+    }
+    [self downloadArtifactSpecs:[self artifactSpecsForModel:model]
+                    toDirectory:self.modelsDirectory
+                   readyMessage:@"Models ready"
+                       progress:progress
+                     completion:^(NSError * _Nullable error) {
+        completion(error ? nil : [self modelFilesForDescriptor:model], error);
+    }];
+}
+
+- (void)downloadArtifactSpecs:(NSArray<ModelArtifactSpec *> *)specs
+                  toDirectory:(NSURL *)targetDir
+                 readyMessage:(NSString *)readyMessage
+                     progress:(ModelDownloadProgressBlock)progress
+                   completion:(void (^)(NSError * _Nullable error))completion {
     dispatch_async(_workQueue, ^{
         NSFileManager *fm = [NSFileManager defaultManager];
         NSError *dirErr = nil;
-        if (![fm createDirectoryAtURL:self.modelsDirectory withIntermediateDirectories:YES attributes:nil error:&dirErr]) {
-            completion(nil, dirErr);
+        if (![fm createDirectoryAtURL:targetDir withIntermediateDirectories:YES attributes:nil error:&dirErr]) {
+            completion(dirErr);
             return;
         }
 
-        ModelFiles *files = [self modelFilesForDescriptor:model];
-        if (files.allExist) {
-            progress(1.0, @"Models ready");
-            completion(files, nil);
-            return;
-        }
-
-        NSArray<ModelArtifactSpec *> *specs = [self artifactSpecsForModel:model];
         int64_t totalExpected = 0;
         for (ModelArtifactSpec *s in specs) {
             totalExpected += s.expectedBytes;
@@ -221,7 +297,7 @@ didFinishDownloadingToURL:(NSURL *)location {
         int64_t completedBytes = 0;
 
         for (ModelArtifactSpec *spec in specs) {
-            NSURL *destURL = [self.modelsDirectory URLByAppendingPathComponent:spec.localFilename];
+            NSURL *destURL = [targetDir URLByAppendingPathComponent:spec.localFilename];
             if ([fm fileExistsAtPath:destURL.path]) {
                 completedBytes += spec.expectedBytes;
                 double frac = (double)completedBytes / (double)MAX(1, totalExpected);
@@ -229,8 +305,8 @@ didFinishDownloadingToURL:(NSURL *)location {
                 continue;
             }
 
-            NSURL *downloadTemp = [self.modelsDirectory URLByAppendingPathComponent:[spec.localFilename stringByAppendingString:@".download"]];
-            NSURL *unpackedTemp = [self.modelsDirectory URLByAppendingPathComponent:[spec.localFilename stringByAppendingString:@".tmp"]];
+            NSURL *downloadTemp = [targetDir URLByAppendingPathComponent:[spec.localFilename stringByAppendingString:@".download"]];
+            NSURL *unpackedTemp = [targetDir URLByAppendingPathComponent:[spec.localFilename stringByAppendingString:@".tmp"]];
             [fm removeItemAtURL:downloadTemp error:nil];
             [fm removeItemAtURL:unpackedTemp error:nil];
 
@@ -256,7 +332,7 @@ didFinishDownloadingToURL:(NSURL *)location {
 
             if (dlError) {
                 [fm removeItemAtURL:downloadTemp error:nil];
-                completion(nil, dlError);
+                completion(dlError);
                 return;
             }
 
@@ -268,7 +344,7 @@ didFinishDownloadingToURL:(NSURL *)location {
                 if (![GzipDecoder decompressFileAtURL:downloadTemp toURL:unpackedTemp error:&gzErr]) {
                     [fm removeItemAtURL:downloadTemp error:nil];
                     [fm removeItemAtURL:unpackedTemp error:nil];
-                    completion(nil, gzErr);
+                    completion(gzErr);
                     return;
                 }
                 [fm removeItemAtURL:downloadTemp error:nil];
@@ -276,14 +352,14 @@ didFinishDownloadingToURL:(NSURL *)location {
 
                 NSError *moveErr = nil;
                 if (![fm moveItemAtURL:unpackedTemp toURL:destURL error:&moveErr]) {
-                    completion(nil, moveErr);
+                    completion(moveErr);
                     return;
                 }
             } else {
                 [fm removeItemAtURL:destURL error:nil];
                 NSError *moveErr = nil;
                 if (![fm moveItemAtURL:downloadTemp toURL:destURL error:&moveErr]) {
-                    completion(nil, moveErr);
+                    completion(moveErr);
                     return;
                 }
             }
@@ -291,8 +367,8 @@ didFinishDownloadingToURL:(NSURL *)location {
             completedBytes += spec.expectedBytes;
         }
 
-        progress(1.0, @"Models ready");
-        completion([self modelFilesForDescriptor:model], nil);
+        progress(1.0, readyMessage);
+        completion(nil);
     });
 }
 

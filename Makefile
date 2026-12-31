@@ -13,7 +13,7 @@ CXX := clang++
 ARCH_FLAGS := -arch $(ARCH) -mmacosx-version-min=$(MIN_MACOS)
 OBJC_FLAGS := -fobjc-arc -O2 -Wall -Wextra -Wno-unused-parameter $(ARCH_FLAGS)
 OBJCXX_FLAGS := $(OBJC_FLAGS) -std=c++17
-INCLUDES := -Isrc -Ivendor/tinyasr/include -Ivendor/whisper.cpp/include -Ivendor/whisper.cpp/ggml/include
+INCLUDES := -Isrc -Ivendor/tinyasr/include -Ivendor/speaky_cleanup/include -Ivendor/whisper.cpp/include -Ivendor/whisper.cpp/ggml/include
 
 # Reuse default target/release/libtinyasr.a on native host if already built,
 # otherwise build per-target so universal x86_64 + arm64 builds stay clean.
@@ -34,7 +34,23 @@ endif
 
 WHISPER_LIB := vendor/whisper.cpp/build-static/libwhisper-$(ARCH).a
 
+NATIVE_CLEANUP := vendor/speaky_cleanup/target/release/libspeaky_cleanup.a
+TARGET_CLEANUP := vendor/speaky_cleanup/target/$(RUST_TARGET)/release/libspeaky_cleanup.a
+ifeq ($(ARCH),$(HOST_ARCH))
+  ifneq ($(wildcard $(NATIVE_CLEANUP)),)
+    CLEANUP_LIB := $(NATIVE_CLEANUP)
+    CLEANUP_DIR := vendor/speaky_cleanup/target/release
+  else
+    CLEANUP_LIB := $(TARGET_CLEANUP)
+    CLEANUP_DIR := vendor/speaky_cleanup/target/$(RUST_TARGET)/release
+  endif
+else
+  CLEANUP_LIB := $(TARGET_CLEANUP)
+  CLEANUP_DIR := vendor/speaky_cleanup/target/$(RUST_TARGET)/release
+endif
+
 LDFLAGS := $(ARCH_FLAGS) -L$(TINYASR_DIR) -ltinyasr \
+	-L$(CLEANUP_DIR) -lspeaky_cleanup \
 	-Lvendor/whisper.cpp/build-static -lwhisper-$(ARCH) \
 	-lz \
 	-framework Accelerate -framework AppKit -framework AVFoundation -framework AudioToolbox \
@@ -55,6 +71,7 @@ CORE_SRCS := \
 	src/GzipDecoder.m \
 	src/ModelStore.m \
 	src/TinyASREngine.m \
+	src/GrammarCleanupEngine.m \
 	src/AudioResampler.m \
 	src/AudioGainProcessor.m
 
@@ -90,6 +107,12 @@ $(TARGET_TINYASR):
 $(NATIVE_TINYASR):
 	cd vendor/tinyasr && cargo build --release --features c-api
 
+$(TARGET_CLEANUP):
+	cd vendor/speaky_cleanup && MACOSX_DEPLOYMENT_TARGET=$(MIN_MACOS) cargo build --release --target $(RUST_TARGET)
+
+$(NATIVE_CLEANUP):
+	cd vendor/speaky_cleanup && MACOSX_DEPLOYMENT_TARGET=$(MIN_MACOS) cargo build --release
+
 $(WHISPER_LIB):
 	MIN_MACOS=$(MIN_MACOS) ./scripts/build_whisper.sh $(ARCH)
 
@@ -101,14 +124,14 @@ $(OBJ_DIR)/%.mm.o: src/%.mm
 	@mkdir -p $(OBJ_DIR)
 	$(CXX) $(OBJCXX_FLAGS) $(INCLUDES) -c $< -o $@
 
-$(BUILD_DIR)/Speaky-$(ARCH): $(TINYASR_LIB) $(WHISPER_LIB) $(APP_OBJS)
+$(BUILD_DIR)/Speaky-$(ARCH): $(TINYASR_LIB) $(CLEANUP_LIB) $(WHISPER_LIB) $(APP_OBJS)
 	@mkdir -p $(BUILD_DIR)
 	$(CXX) $(OBJC_FLAGS) $(APP_OBJS) $(LDFLAGS) -o $@
 	strip -x $@
 
 app: $(BUILD_DIR)/Speaky-$(ARCH)
 
-test: $(TINYASR_LIB) $(WHISPER_LIB) $(CORE_OBJS) tests/test_main.m
+test: $(TINYASR_LIB) $(CLEANUP_LIB) $(WHISPER_LIB) $(CORE_OBJS) tests/test_main.m
 	@mkdir -p $(BUILD_DIR)
 	$(CXX) $(OBJC_FLAGS) $(INCLUDES) $(CORE_OBJS) tests/test_main.m $(LDFLAGS) -o $(BUILD_DIR)/test_runner
 	$(BUILD_DIR)/test_runner

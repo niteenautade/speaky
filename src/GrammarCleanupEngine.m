@@ -1,0 +1,130 @@
+#import "GrammarCleanupEngine.h"
+#import "AppLogger.h"
+#import "speaky_cleanup.h"
+#import <QuartzCore/QuartzCore.h>
+
+@implementation GrammarCleanupEngine {
+    dispatch_queue_t _queue;
+    SpeakyT5Model *_t5Model;
+}
+
+- (instancetype)init {
+    self = [super init];
+    if (self) {
+        _queue = dispatch_queue_create("com.speaky.grammarcleanup", DISPATCH_QUEUE_SERIAL);
+    }
+    return self;
+}
+
+- (void)dealloc {
+    if (_t5Model) {
+        speaky_t5_free(_t5Model);
+        _t5Model = NULL;
+    }
+}
+
++ (NSString *)cleanupWithHarper:(NSString *)text {
+    if (text.length == 0) return @"";
+    char *raw = speaky_harper_cleanup(text.UTF8String);
+    if (!raw) return text;
+    NSString *result = [NSString stringWithUTF8String:raw] ?: text;
+    speaky_cleanup_free_str(raw);
+    return result;
+}
+
+- (BOOL)ensureT5LoadedLocked:(ModelStore *)modelStore {
+    if (_t5Model) return YES;
+    if (!modelStore || ![modelStore isT5GrammarDownloaded]) return NO;
+
+    NSString *dirPath = [modelStore t5GrammarDirectory].path;
+    CFTimeInterval t0 = CACurrentMediaTime();
+    _t5Model = speaky_t5_load(dirPath.UTF8String);
+    double ms = (CACurrentMediaTime() - t0) * 1000.0;
+    if (_t5Model) {
+        TinyLog(@"Loaded T5 grammar model in %.0f ms", ms);
+        return YES;
+    }
+    TinyLog(@"Failed to load T5 grammar model from %@", dirPath);
+    return NO;
+}
+
+- (void)preloadT5IfAvailableWithModelStore:(ModelStore *)modelStore {
+    dispatch_async(_queue, ^{
+        [self ensureT5LoadedLocked:modelStore];
+    });
+}
+
+- (void)unloadT5Model {
+    dispatch_sync(_queue, ^{
+        if (self->_t5Model) {
+            speaky_t5_free(self->_t5Model);
+            self->_t5Model = NULL;
+        }
+    });
+}
+
+- (NSString *)cleanupSync:(NSString *)text
+                     mode:(GrammarCleanupMode)mode
+               modelStore:(nullable ModelStore *)modelStore
+                elapsedMs:(double * _Nullable)elapsedMs {
+    if (text.length == 0 || mode == GrammarCleanupModeNone) {
+        if (elapsedMs) *elapsedMs = 0.0;
+        return text ?: @"";
+    }
+
+    __block NSString *result = text;
+    __block double ms = 0.0;
+    dispatch_sync(_queue, ^{
+        CFTimeInterval t0 = CACurrentMediaTime();
+        if (mode == GrammarCleanupModeHarper) {
+            result = [GrammarCleanupEngine cleanupWithHarper:text];
+        } else if (mode == GrammarCleanupModeT5Tiny) {
+            if ([self ensureT5LoadedLocked:modelStore] && self->_t5Model) {
+                char *raw = speaky_t5_cleanup(self->_t5Model, text.UTF8String);
+                if (raw) {
+                    NSString *decoded = [NSString stringWithUTF8String:raw];
+                    speaky_cleanup_free_str(raw);
+                    if (decoded.length > 0) {
+                        result = decoded;
+                    }
+                }
+            }
+        }
+        ms = (CACurrentMediaTime() - t0) * 1000.0;
+    });
+    if (elapsedMs) *elapsedMs = ms;
+    return result;
+}
+
+- (void)cleanupText:(NSString *)text
+               mode:(GrammarCleanupMode)mode
+         modelStore:(nullable ModelStore *)modelStore
+         completion:(void (^)(NSString *cleanedText, double elapsedMs))completion {
+    if (text.length == 0 || mode == GrammarCleanupModeNone) {
+        completion(text ?: @"", 0.0);
+        return;
+    }
+
+    dispatch_async(_queue, ^{
+        CFTimeInterval t0 = CACurrentMediaTime();
+        NSString *result = text;
+        if (mode == GrammarCleanupModeHarper) {
+            result = [GrammarCleanupEngine cleanupWithHarper:text];
+        } else if (mode == GrammarCleanupModeT5Tiny) {
+            if ([self ensureT5LoadedLocked:modelStore] && self->_t5Model) {
+                char *raw = speaky_t5_cleanup(self->_t5Model, text.UTF8String);
+                if (raw) {
+                    NSString *decoded = [NSString stringWithUTF8String:raw];
+                    speaky_cleanup_free_str(raw);
+                    if (decoded.length > 0) {
+                        result = decoded;
+                    }
+                }
+            }
+        }
+        double ms = (CACurrentMediaTime() - t0) * 1000.0;
+        completion(result, ms);
+    });
+}
+
+@end

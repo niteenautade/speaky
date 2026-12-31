@@ -8,6 +8,7 @@ build/
 
 # Vendored engine build outputs
 vendor/tinyasr/target/
+vendor/speaky_cleanup/target/
 vendor/whisper.cpp/build-static/
 
 # Downloaded ASR models & audio test files
