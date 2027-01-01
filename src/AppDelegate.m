@@ -10,6 +10,7 @@
 #import "ModelStore.h"
 #import "MoonshineASREngine.h"
 #import "OptionKeyMonitor.h"
+#import "ParakeetASREngine.h"
 #import "PermissionManager.h"
 #import "SelfCorrectionDetector.h"
 #import "ShrutiASREngine.h"
@@ -40,6 +41,8 @@
     BOOL _isDownloadingT5;
 
     id<ASREngine> _engine;
+    NSMutableDictionary<NSString *, id<ASREngine>> *_engineCache;
+    NSMutableArray<NSString *> *_engineCacheOrder;
     ASRModelDescriptor *_activeModel;
     BOOL _isRecording;
     BOOL _isLockedRecording;
@@ -66,6 +69,8 @@
     _cleanupEngine = [[GrammarCleanupEngine alloc] init];
     _recordingPCMLock = [[NSLock alloc] init];
     _historyStore = [[TranscriptHistoryStore alloc] init];
+    _engineCache = [NSMutableDictionary dictionary];
+    _engineCacheOrder = [NSMutableArray array];
     _latestPreview = @"";
     _activeModel = [ModelCatalog modelWithID:_settings.selectedModelID] ?: [ModelCatalog allModels].firstObject;
     if (_settings.grammarCleanupMode == GrammarCleanupModeT5Tiny ||
@@ -301,6 +306,7 @@
 
 - (void)deleteModel:(ASRModelDescriptor *)model {
     if ([model.modelID isEqualToString:_activeModel.modelID]) return;
+    [self evictCachedEngineForModelID:model.modelID];
     NSError *err = nil;
     if (![_modelStore deleteModel:model error:&err]) {
         [_settingsWindow setDownloadProgress:0 status:(err.localizedDescription ?: @"Failed to delete model") forModelID:nil];
@@ -313,8 +319,58 @@
                                       axPermission:_permissions.hasAccessibilityPermission];
 }
 
+- (void)cacheEngine:(nullable id<ASREngine>)engine {
+    if (!engine) return;
+    NSString *mid = engine.modelID;
+    ASRModelDescriptor *desc = [ModelCatalog modelWithID:mid];
+    if (!desc || ![_modelStore isModelDownloaded:desc]) return;
+    [_engineCacheOrder removeObject:mid];
+    _engineCache[mid] = engine;
+    [_engineCacheOrder addObject:mid];
+    // Keep only the most recent inactive engine so memory stays bounded.
+    static const NSUInteger kMaxCachedEngines = 1;
+    while (_engineCacheOrder.count > kMaxCachedEngines) {
+        NSString *oldest = _engineCacheOrder.firstObject;
+        [_engineCacheOrder removeObjectAtIndex:0];
+        [_engineCache removeObjectForKey:oldest];
+    }
+}
+
+- (void)evictCachedEngineForModelID:(NSString *)modelID {
+    if (modelID.length == 0) return;
+    [_engineCache removeObjectForKey:modelID];
+    [_engineCacheOrder removeObject:modelID];
+}
+
 - (void)downloadModel:(ASRModelDescriptor *)model activateWhenDone:(BOOL)activate {
     if (_isLoadingModels) return;
+
+    if (activate) {
+        // Already loaded and still on disk: nothing to do.
+        if (_engine && [_engine.modelID isEqualToString:model.modelID] &&
+            [_modelStore isModelDownloaded:model]) {
+            _activeModel = model;
+            [self updatePermissionUI];
+            return;
+        }
+        // Reuse the last inactive engine when switching back to it.
+        id<ASREngine> cached = _engineCache[model.modelID];
+        if (cached && [_modelStore isModelDownloaded:model]) {
+            [self cacheEngine:_engine];
+            [_engineCache removeObjectForKey:model.modelID];
+            [_engineCacheOrder removeObject:model.modelID];
+            _activeModel = model;
+            _engine = cached;
+            TinyLog(@"Reused loaded model: %@", model.modelID);
+            if (_settings.showFloatingHUD) {
+                [_hud showHidden];
+            }
+            [self updatePermissionUI];
+            return;
+        }
+        [self cacheEngine:_engine];
+    }
+
     _isLoadingModels = YES;
 
     if (activate) {
@@ -392,12 +448,9 @@
                                                                       modelID:model.modelID
                                                                         error:&loadErr];
             } else if (model.engineKind == ASREngineKindParakeet) {
-                // Parakeet GGUF models are listed as a catalog preview. The
-                // vendored parakeet.cpp reads the older GGML format, so a
-                // GGUF loader engine is needed before these can run.
-                loadErr = [NSError errorWithDomain:@"com.speaky.app" code:1 userInfo:@{
-                    NSLocalizedDescriptionKey: @"Parakeet GGUF loading is not available in this build yet."
-                }];
+                loaded = [[ParakeetASREngine alloc] initWithModelURL:files.asrURL
+                                                             modelID:model.modelID
+                                                               error:&loadErr];
             } else {
                 BOOL livePreviews = (model.estimatedRealtimeFactor >= 8.0);
                 loaded = [[WhisperASREngine alloc] initWithModelURL:files.asrURL

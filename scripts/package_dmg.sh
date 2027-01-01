@@ -29,4 +29,15 @@ hdiutil create \
 
 rm -rf "$STAGING_DIR"
 hdiutil verify "$DMG_PATH" >/dev/null
+
+if [ -n "${APPLE_ID:-}" ] && [ -n "${APPLE_TEAM_ID:-}" ] && [ -n "${APPLE_APP_SPECIFIC_PASSWORD:-}" ]; then
+  echo "==> Submitting $DMG_PATH for notarization..."
+  xcrun notarytool submit "$DMG_PATH" \
+    --apple-id "$APPLE_ID" \
+    --team-id "$APPLE_TEAM_ID" \
+    --password "$APPLE_APP_SPECIFIC_PASSWORD" \
+    --wait
+  xcrun stapler staple "$DMG_PATH"
+fi
+
 echo "Created installer DMG: $DMG_PATH ($(ls -lh "$DMG_PATH" | awk '{print $5}'))"

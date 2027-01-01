@@ -14,7 +14,9 @@
 #import "ModelCatalog.h"
 #import "ModelStore.h"
 #import "OptionKeyStateMachine.h"
+#import "ParakeetASREngine.h"
 #import "SelfCorrectionDetector.h"
+#import "ShrutiASREngine.h"
 #import "TextFormatter.h"
 #import "TinyASREngine.h"
 #import "TranscriptHistoryStore.h"
@@ -1101,6 +1103,71 @@ static void TestSelfCorrectionDetectorAndSettings(void) {
     printf("[PASS] SelfCorrectionDetector & AppSettings toggle tests\n");
 }
 
+static void TestParakeetRuntimeAvailability(void) {
+    if (@available(macOS 13.0, *)) {
+        assert([ParakeetASREngine isRuntimeAvailable]);
+    }
+    printf("[PASS] Parakeet runtime availability tests\n");
+}
+
+static void TestShrutiRuntimeAvailability(void) {
+    NSURL *emptyDir = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:@"speaky-shruti-empty"]];
+    [[NSFileManager defaultManager] createDirectoryAtURL:emptyDir withIntermediateDirectories:YES attributes:nil error:nil];
+    NSError *err = nil;
+    ShrutiASREngine *engine = [[ShrutiASREngine alloc] initWithModelDirectoryURL:emptyDir
+                                                                       modelID:@"shruti-smoke"
+                                                                         error:&err];
+    assert(engine == nil);
+    assert(err != nil);
+    assert(![err.localizedDescription containsString:@"ONNX Runtime is not available"]);
+    printf("[PASS] Shruti ONNX Runtime lazy-load test\n");
+}
+
+static void TestParakeetEngineSmokeIfRequested(void) {
+    NSDictionary<NSString *, NSString *> *env = [NSProcessInfo processInfo].environment;
+    NSString *ggufPath = env[@"SPEAKY_PARAKEET_SMOKE_GGUF"];
+    NSString *wavPath = env[@"SPEAKY_PARAKEET_SMOKE_WAV"];
+    if (ggufPath.length == 0 || wavPath.length == 0) return;
+
+    NSError *err = nil;
+    ParakeetASREngine *engine = [[ParakeetASREngine alloc] initWithModelURL:[NSURL fileURLWithPath:ggufPath]
+                                                                   modelID:@"parakeet-smoke"
+                                                                     error:&err];
+    assert(engine != nil);
+    assert([engine startSessionWithLanguage:@"en" beamWidth:1 contextWords:nil error:&err]);
+
+    AVAudioFile *af = [[AVAudioFile alloc] initForReading:[NSURL fileURLWithPath:wavPath] error:&err];
+    assert(af != nil);
+    AVAudioPCMBuffer *buf = [[AVAudioPCMBuffer alloc] initWithPCMFormat:af.processingFormat
+                                                           frameCapacity:(AVAudioFrameCount)af.length];
+    assert([af readIntoBuffer:buf error:&err]);
+    assert(buf.frameLength > 0 && buf.floatChannelData != NULL);
+    NSData *pcm = [NSData dataWithBytes:buf.floatChannelData[0]
+                                 length:(NSUInteger)buf.frameLength * sizeof(float)];
+    const size_t chunkBytes = 3200 * sizeof(float);
+    for (size_t off = 0; off < pcm.length; off += chunkBytes) {
+        size_t len = MIN(chunkBytes, pcm.length - off);
+        [engine pushFloatSamplesData:[pcm subdataWithRange:NSMakeRange(off, len)] onPreview:nil];
+    }
+
+    __block NSString *text = nil;
+    __block BOOL done = NO;
+    [engine finishSessionWithCompletion:^(NSString *finalText, double audioSeconds, double decodeSeconds) {
+        (void)audioSeconds;
+        (void)decodeSeconds;
+        text = finalText;
+        done = YES;
+    }];
+    NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:120.0];
+    while (!done && deadline.timeIntervalSinceNow > 0.0) {
+        [[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
+    }
+    assert(done);
+    assert(text.length > 0);
+    assert([[text lowercaseString] containsString:@"parakeet"]);
+    printf("[PASS] Parakeet engine smoke: %s\n", text.UTF8String);
+}
+
 int main(int argc, const char *argv[]) {
     @autoreleasepool {
         TestOptionKeyStateMachine();
@@ -1116,6 +1183,9 @@ int main(int argc, const char *argv[]) {
         TestSmartFormattingAndSettings();
         TestTranscriptHistoryStore();
         TestSelfCorrectionDetectorAndSettings();
+        TestParakeetRuntimeAvailability();
+        TestShrutiRuntimeAvailability();
+        TestParakeetEngineSmokeIfRequested();
         printf("All tests passed.\n");
     }
     return 0;

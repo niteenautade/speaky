@@ -6,6 +6,7 @@ APP_NAME="Speaky"
 VERSION="${VERSION:-1.6.1}"
 MIN_MACOS="${MIN_MACOS:-11.0}"
 UNIVERSAL="${UNIVERSAL:-0}"
+SIGN_IDENTITY="${CODESIGN_IDENTITY:--}"
 if [ "${1:-}" = "--universal" ]; then
   UNIVERSAL=1
 fi
@@ -36,9 +37,13 @@ cp "$ROOT_DIR/build/Speaky" "$MACOS_DIR/Speaky"
 if [ -f "$ROOT_DIR/assets/AppIcon.icns" ]; then
   cp "$ROOT_DIR/assets/AppIcon.icns" "$RESOURCES_DIR/AppIcon.icns"
 fi
+# Runtime libraries ship compressed in Resources and unpack on first use.
+# This keeps the app bundle small and avoids loading unused engines at launch.
 if [ -f "$ROOT_DIR/vendor/onnxruntime/lib/libonnxruntime.1.16.3.dylib" ]; then
-  cp "$ROOT_DIR/vendor/onnxruntime/lib/libonnxruntime.1.16.3.dylib" "$CONTENTS_DIR/Frameworks/libonnxruntime.1.16.3.dylib"
-  codesign --force --sign - "$CONTENTS_DIR/Frameworks/libonnxruntime.1.16.3.dylib" >/dev/null 2>&1 || true
+  gzip -9 -c "$ROOT_DIR/vendor/onnxruntime/lib/libonnxruntime.1.16.3.dylib" > "$RESOURCES_DIR/libonnxruntime.1.16.3.dylib.gz"
+fi
+if [ -f "$ROOT_DIR/vendor/transcribe/lib/libCTranscribe.dylib" ]; then
+  gzip -9 -c "$ROOT_DIR/vendor/transcribe/lib/libCTranscribe.dylib" > "$RESOURCES_DIR/libCTranscribe.dylib.gz"
 fi
 
 cat > "$CONTENTS_DIR/Info.plist" << EOF
@@ -78,9 +83,14 @@ cat > "$CONTENTS_DIR/Info.plist" << EOF
 </plist>
 EOF
 
-# Sign with identifier-based designated requirement so Accessibility & Microphone
-# permissions survive rebuilds without changing CDHash requirements.
-codesign --force --sign - -r='designated => identifier "com.speaky.app"' "$APP_DIR" >/dev/null 2>&1 || true
+# Ad-hoc builds use an identifier-based designated requirement so Accessibility &
+# Microphone permissions survive rebuilds. Release builds use the Developer ID
+# identity with hardened runtime so the app can be notarized.
+if [ "$SIGN_IDENTITY" = "-" ]; then
+  codesign --force --sign - -r='designated => identifier "com.speaky.app"' "$APP_DIR" >/dev/null 2>&1 || true
+else
+  codesign --force --options runtime --timestamp --sign "$SIGN_IDENTITY" "$APP_DIR"
+fi
 
 APP_SIZE="$(du -sh "$APP_DIR" | awk '{print $1}')"
 BIN_SIZE="$(ls -lh "$MACOS_DIR/Speaky" | awk '{print $5}')"

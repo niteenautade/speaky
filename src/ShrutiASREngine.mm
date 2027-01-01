@@ -1,7 +1,10 @@
 #import "ShrutiASREngine.h"
+#import "GzipDecoder.h"
 #import "TinyASREngine.h"
 #import <QuartzCore/QuartzCore.h>
 #include <onnxruntime_cxx_api.h>
+#include <dlfcn.h>
+#include <sys/stat.h>
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -12,6 +15,68 @@
 #include <vector>
 
 static NSString *const kShrutiErrorDomain = @"com.tinyasr.handy.shruti";
+
+// ONNX Runtime is loaded on first use, not at app launch. The app bundle ships
+// a compressed copy in Resources; we unpack it once into Application Support.
+// This keeps the bundle small and avoids loading 29 MB for models that do not
+// use ONNX.
+static const OrtApiBase *SpeakyLoadOrtApiBase(void) {
+    static const OrtApiBase *base = nullptr;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSFileManager *fm = [NSFileManager defaultManager];
+        NSURL *appSupport = [fm URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask].firstObject;
+        NSURL *runtimeDir = [[appSupport URLByAppendingPathComponent:@"Speaky" isDirectory:YES]
+                             URLByAppendingPathComponent:@"runtime" isDirectory:YES];
+        NSURL *dest = [runtimeDir URLByAppendingPathComponent:@"libonnxruntime.1.16.3.dylib"];
+        BOOL haveDest = [fm fileExistsAtPath:dest.path];
+
+        NSMutableArray<NSString *> *candidates = [NSMutableArray array];
+        if (haveDest) [candidates addObject:dest.path];
+
+        if (!haveDest) {
+            NSString *resourceDir = [NSBundle mainBundle].resourceURL.path;
+            NSURL *gz = resourceDir ? [NSURL fileURLWithPath:[resourceDir stringByAppendingPathComponent:@"libonnxruntime.1.16.3.dylib.gz"]] : nil;
+            if (gz && [fm fileExistsAtPath:gz.path]) {
+                NSURL *tmp = [dest URLByAppendingPathExtension:@"tmp"];
+                [fm removeItemAtURL:tmp error:nil];
+                NSError *err = nil;
+                if ([GzipDecoder decompressFileAtURL:gz toURL:tmp error:&err]) {
+                    [fm removeItemAtURL:dest error:nil];
+                    if ([fm moveItemAtURL:tmp toURL:dest error:&err]) {
+                        chmod(dest.path.fileSystemRepresentation, 0755);
+                        [candidates addObject:dest.path];
+                    }
+                }
+            }
+        }
+
+        NSString *exeDir = [[NSBundle mainBundle].executableURL URLByDeletingLastPathComponent].path;
+        if (exeDir.length > 0) {
+            [candidates addObject:[exeDir stringByAppendingPathComponent:@"libonnxruntime.1.16.3.dylib"]];
+            [candidates addObject:[exeDir stringByAppendingPathComponent:@"../vendor/onnxruntime/lib/libonnxruntime.1.16.3.dylib"]];
+            [candidates addObject:[exeDir stringByAppendingPathComponent:@"../../vendor/onnxruntime/lib/libonnxruntime.1.16.3.dylib"]];
+        }
+        [candidates addObject:@"vendor/onnxruntime/lib/libonnxruntime.1.16.3.dylib"];
+
+        for (NSString *path in candidates) {
+            if (![fm fileExistsAtPath:path]) continue;
+            void *lib = dlopen(path.fileSystemRepresentation, RTLD_NOW | RTLD_LOCAL);
+            if (!lib) continue;
+            auto fn = reinterpret_cast<const OrtApiBase *(*)(void)>(dlsym(lib, "OrtGetApiBase"));
+            if (fn) {
+                base = fn();
+                if (base) break;
+            }
+            dlclose(lib);
+        }
+    });
+    return base;
+}
+
+extern "C" const OrtApiBase *OrtGetApiBase(void) noexcept {
+    return SpeakyLoadOrtApiBase();
+}
 
 namespace {
 
@@ -112,6 +177,14 @@ static std::vector<int64_t> GetTensorShape(Ort::Session &session, size_t index, 
     if (!self) return nil;
 
     _modelID = [modelID copy];
+    if (!SpeakyLoadOrtApiBase()) {
+        if (error) {
+            *error = [NSError errorWithDomain:kShrutiErrorDomain code:1 userInfo:@{
+                NSLocalizedDescriptionKey: @"ONNX Runtime is not available for the Shruti model."
+            }];
+        }
+        return nil;
+    }
     auto impl = std::make_unique<ShrutiImpl>();
     try {
         NSData *metaData = [NSData dataWithContentsOfURL:[modelDirectoryURL URLByAppendingPathComponent:@"shruti.json"]];

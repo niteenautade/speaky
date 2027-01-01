@@ -43,6 +43,7 @@ logs/
 .impeccable/
 .agents/skills/
 .claude/skills/
+skills-lock.json
 
 # Python / Node scratch
 __pycache__/

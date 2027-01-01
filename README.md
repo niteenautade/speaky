@@ -37,6 +37,10 @@ If the build is quarantined, clear it with:
 xattr -dr com.apple.quarantine /Applications/Speaky.app
 ```
 
+Release builds are signed with a Developer ID and notarized by Apple when the
+signing secrets are set in the repository. Local builds are ad-hoc signed, so
+clear quarantine only for those builds.
+
 Each release also publishes **`Speaky-1.6.1.dmg.sha256`** so you can verify the download:
 
 ```bash
@@ -47,7 +51,7 @@ shasum -a 256 -c Speaky-1.6.1.dmg.sha256
 
 - **Option (`⌥`) Push-to-Talk**: Hold `Option` to speak, release to insert punctuated text at your cursor.
 - **Shortcut-Safe**: Pressing another key (e.g. `⌥⌫`, `⌥←`) or another modifier while holding `Option` immediately cancels dictation so normal macOS shortcuts keep working.
-- **Multi-Model Catalog (Settings → Models)**: Search, filter by language, sort by size / accuracy / speed, download, switch, benchmark, and delete open-source ASR models (`tinyasr` INT4 Zipformer, `whisper.cpp` GGML, **Moonshine** Tiny/Base ONNX in English, Japanese, Mandarin, Arabic, Korean, French, Vietnamese and Ukrainian, **Shruti Hindi** Hindi/English/Hinglish ONNX, and **Parakeet 110M English** GGUF preview entries) with **Size**, **Accuracy**, and **Speed (`× realtime`)** displayed.
+- **Multi-Model Catalog (Settings → Models)**: Search, filter by language, sort by size / accuracy / speed, download, switch, benchmark, and delete open-source ASR models (`tinyasr` INT4 Zipformer, `whisper.cpp` GGML, **Moonshine** Tiny/Base ONNX in English, Japanese, Mandarin, Arabic, Korean, French, Vietnamese and Ukrainian, **Shruti Hindi** Hindi/English/Hinglish ONNX, and **Parakeet 110M English** GGUF) with **Size**, **Accuracy**, and **Speed (`× realtime`)** displayed.
 - **Full Live Transcript Pill**: Auto-expanding, scrollable floating HUD pill that displays the complete live transcript while speaking long sentences.
 - **Adaptive Speech Gain**: Built-in DC filter + automatic gain control (`Auto Gain` / `Extra Boost (+26 dB)`) for soft-spoken voices and quiet microphones.
 - **Custom Dictionary (Settings → Dictionary)**: Add custom names, jargon, or `"Misheard → Correct"` rules to bias ASR decoding (`tinyasr` context biasing + `whisper.cpp` prompt) and auto-correct live & final transcripts.
@@ -115,7 +119,7 @@ shasum -a 256 -c Speaky-1.6.1.dmg.sha256
 | Parakeet 110M English | Q5_K_M | 101 MB | ~97.5% (2.47% WER) | ~149× (M4 CPU) |
 | Parakeet 110M English | Q4_K_M | 90 MB | ~97.5% (2.53% WER) | ~149× (M4 CPU) |
 
-Parakeet GGUF is listed in the catalog as a preview. These files use the transcribe.cpp GGUF layout. The vendored `parakeet.cpp` reads the older GGML format, so loading needs a new GGUF engine, which this build does not include yet. Accuracy and speed come from the model author's published figures.
+Parakeet GGUF models run through the vendored transcribe.cpp runtime, which loads only when a Parakeet model is active. The runtime needs **macOS 13.0 or later**; other models keep the macOS 11.0+ minimum. Accuracy and speed come from the model author's published figures.
 
 ## Screenshots
 
@@ -169,4 +173,4 @@ On first launch, grant:
 
 ## Website
 
-The project page lives at [niteenautade.github.io/speaky](https://niteenautade.github.io/speaky/) (source: [`docs/index.html`](docs/index.html), deployed by the Pages workflow).
+The project page lives at [niteenautade.github.io/speaky](https://niteenautade.github.io/speaky/) (source: [`docs/index.html`](docs/index.html)). GitHub Pages serves it directly from the `docs` folder on `master`; there is no Pages workflow.

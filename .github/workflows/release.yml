@@ -17,6 +17,14 @@ permissions:
 jobs:
   build-and-release:
     runs-on: macos-latest
+    env:
+      APPLE_CERTIFICATE_P12: ${{ secrets.APPLE_CERTIFICATE_P12 }}
+      APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+      KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+      APPLE_CODESIGN_IDENTITY: ${{ secrets.APPLE_CODESIGN_IDENTITY }}
+      APPLE_ID: ${{ secrets.APPLE_ID }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
 
     steps:
       - name: Checkout repository
@@ -42,9 +50,24 @@ jobs:
         run: |
           make test
 
+      - name: Import Developer ID certificate (optional)
+        if: env.APPLE_CERTIFICATE_P12 != ''
+        run: |
+          echo "$APPLE_CERTIFICATE_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" build.keychain
+          security set-keychain-settings -lut 21600 build.keychain
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" build.keychain
+          security import "$RUNNER_TEMP/cert.p12" -k build.keychain -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" build.keychain
+          security list-keychains -d user -s build.keychain $(security list-keychains -d user | tr -d '"')
+          rm -f "$RUNNER_TEMP/cert.p12"
+
       - name: Build universal Speaky.app and DMG (macOS 11.0+, Intel + Apple Silicon)
         run: |
           chmod +x scripts/*.sh
+          if [ -n "$APPLE_CERTIFICATE_P12" ]; then
+            export CODESIGN_IDENTITY="${APPLE_CODESIGN_IDENTITY:-Developer ID Application}"
+          fi
           UNIVERSAL=1 VERSION="${{ steps.meta.outputs.version }}" MIN_MACOS=11.0 ./scripts/package_dmg.sh
           lipo -info build/Speaky.app/Contents/MacOS/Speaky
           cd build
