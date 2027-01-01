@@ -1,10 +1,13 @@
 # Build & installer artifacts
 .build/
 build/
+dist/
 *.o
 *.a
 *.app/
 *.dmg
+*.dmg.sha256
+*.xcframework/
 
 # Vendored engine build outputs
 vendor/tinyasr/target/
@@ -15,17 +18,36 @@ vendor/whisper.cpp/build-static/
 models/
 *.tzf
 *.tzf.gz
-*.onnx
-*.onnx.gz
 *.tpar
 *.tpar.gz
+*.onnx
+*.onnx.gz
+*.gguf
 *.bin
 *.wav
+*.mp3
+*.flac
+*.m4a
+*.aiff
+*.f32
 
 # Logs & local env
 logs/
 *.log
 *.local
+.env
+.env.*
+
+# Agent tooling state (local installs, not project code)
+.perch/
+.impeccable/
+.agents/skills/
+.claude/skills/
+
+# Python / Node scratch
+__pycache__/
+*.pyc
+node_modules/
 
 # macOS & editor files
 .DS_Store
