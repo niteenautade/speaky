@@ -28,7 +28,7 @@ Visitors arrive from GitHub or word of mouth, usually on a Mac. They evaluate pr
 
 ## Capabilities and Constraints
 
-- Facts are fixed: 64 models, 36 languages, macOS 11.0+, Intel & Apple Silicon, free & open source, version 1.7.0. Parakeet GGUF models need macOS 13.0+; every other engine runs on 11.0+.
+- Facts are fixed: 64 models, 36 languages, macOS 11.0+, Intel & Apple Silicon, free & open source, version 1.7.1. Parakeet GGUF models need macOS 13.0+; every other engine runs on 11.0+.
 - Must stay a single static HTML file with self-hosted Archivo font and existing screenshot assets in `docs/assets/`.
 - No invented claims, testimonials, benchmarks, or pricing.
 

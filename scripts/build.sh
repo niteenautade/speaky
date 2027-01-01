@@ -3,7 +3,7 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APP_NAME="Speaky"
-VERSION="${VERSION:-1.7.0}"
+VERSION="${VERSION:-1.7.1}"
 MIN_MACOS="${MIN_MACOS:-11.0}"
 UNIVERSAL="${UNIVERSAL:-0}"
 SIGN_IDENTITY="${CODESIGN_IDENTITY:--}"

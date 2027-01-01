@@ -24,7 +24,7 @@
 The fastest way to install: download the prebuilt universal app, no toolchain needed.
 
 1. Open **[GitHub Releases → latest](https://github.com/niteenautade/speaky/releases/latest)**.
-2. Download **`Speaky-1.7.0.dmg`** (universal binary — Intel &amp; Apple Silicon, macOS 11.0+).
+2. Download **`Speaky-1.7.1.dmg`** (universal binary — Intel &amp; Apple Silicon, macOS 11.0+).
 3. Double-click the `.dmg`, then drag **Speaky** into your **Applications** folder.
 4. Launch Speaky and grant **Microphone** and **Accessibility** when macOS asks
    (System Settings → Privacy &amp; Security). Accessibility is required to type at your cursor.
@@ -41,10 +41,10 @@ Release builds are signed with a Developer ID and notarized by Apple when the
 signing secrets are set in the repository. Local builds are ad-hoc signed, so
 clear quarantine only for those builds.
 
-Each release also publishes **`Speaky-1.7.0.dmg.sha256`** so you can verify the download:
+Each release also publishes **`Speaky-1.7.1.dmg.sha256`** so you can verify the download:
 
 ```bash
-shasum -a 256 -c Speaky-1.7.0.dmg.sha256
+shasum -a 256 -c Speaky-1.7.1.dmg.sha256
 ```
 
 ## Features
@@ -184,7 +184,7 @@ Install directly to `/Applications/Speaky.app` and launch:
 ./scripts/install.sh
 ```
 
-Or build a universal drag-and-drop macOS `.dmg` installer (`build/Speaky-1.7.0.dmg`):
+Or build a universal drag-and-drop macOS `.dmg` installer (`build/Speaky-1.7.1.dmg`):
 
 ```bash
 UNIVERSAL=1 ./scripts/package_dmg.sh

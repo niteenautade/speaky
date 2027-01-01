@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-VERSION="${VERSION:-1.7.0}"
+VERSION="${VERSION:-1.7.1}"
 UNIVERSAL="${UNIVERSAL:-0}"
 if [ "${1:-}" = "--universal" ]; then
   UNIVERSAL=1
