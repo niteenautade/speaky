@@ -8,7 +8,7 @@ web
 
 ## Stack
 
-Static HTML/CSS in `docs/index.html`, deployed by the GitHub Pages workflow. No build step.
+Static HTML/CSS in `docs/index.html`, served by GitHub Pages from the `master` branch. No build step.
 
 ## Users
 
@@ -28,9 +28,16 @@ Visitors arrive from GitHub or word of mouth, usually on a Mac. They evaluate pr
 
 ## Capabilities and Constraints
 
-- Facts are fixed: 63 models, 36 languages, macOS 11.0+, Intel & Apple Silicon, free & open source, version 1.6.1. Parakeet GGUF models need macOS 13.0+.
+- Facts are fixed: 63 models, 36 languages, macOS 11.0+, Intel & Apple Silicon, free & open source, version 1.7.0. Parakeet GGUF models need macOS 13.0+; every other engine runs on 11.0+.
 - Must stay a single static HTML file with self-hosted Archivo font and existing screenshot assets in `docs/assets/`.
 - No invented claims, testimonials, benchmarks, or pricing.
+
+## Facts (verified in source)
+
+- Model catalog: `src/ModelCatalog.m` — 63 entries: tinyasr 38, Moonshine 13, whisper.cpp 6, Parakeet 5, Shruti 1.
+- Decoder: Moonshine supports greedy and beam search (beam width comes from the Settings "Decoding Speed" control).
+- Downloads resume from a partial `.part` file and verify byte count against the expected size.
+- tinyasr models run on multiple threads; the language filter and sortable catalog columns live in Settings → Models.
 
 ## Brand Commitments
 
