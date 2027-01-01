@@ -10,6 +10,7 @@ typedef struct SpeakyMoonshineModel SpeakyMoonshineModel;
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 // Cleans English grammar/spelling using offline Harper rules.
 // Caller must free returned string with speaky_cleanup_free_str().
@@ -36,6 +37,9 @@ void speaky_cleanup_free_str(char *s);
 
 SpeakyMoonshineModel *speaky_moonshine_load(const char *model_dir);
 char *speaky_moonshine_transcribe(const SpeakyMoonshineModel *model, const float *samples, size_t n_samples);
+// Same as speaky_moonshine_transcribe, with beam search instead of greedy decoding.
+// beam <= 1 behaves exactly like speaky_moonshine_transcribe.
+char *speaky_moonshine_transcribe_beam(const SpeakyMoonshineModel *model, const float *samples, size_t n_samples, uint32_t beam);
 void speaky_moonshine_free(SpeakyMoonshineModel *model);
 
 #ifdef __cplusplus

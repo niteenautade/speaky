@@ -63,9 +63,9 @@ shasum -a 256 -c Speaky-1.6.1.dmg.sha256
 
 ## Supported ASR models
 
-29 open-source models, all running on-device. Sizes are download sizes; speed is realtime factor (audio seconds per decode second), measured on this Mac unless noted. Pick one in **Settings → Models**.
+63 open-source models across 36 languages, all running on-device. Sizes are download sizes; speed is realtime factor (audio seconds per decode second), measured on this Mac unless noted. Pick one in **Settings → Models**.
 
-**TinyASR** — Zipformer, INT4, ~32 MB, ~45× realtime
+**TinyASR** — Zipformer, INT4, ~30–40 MB, ~45× realtime. 38 models covering 75+ languages, all from the same engine.
 
 | Model | Languages | Size | Accuracy | Speed |
 | --- | --- | ---: | ---: | ---: |
@@ -73,6 +73,41 @@ shasum -a 256 -c Speaky-1.6.1.dmg.sha256
 | TinyASR EN / RU / UK | EN, RU, UK | 33.4 MB | ~92–95% | 45× |
 | TinyASR French / German | FR, DE | 32.3 MB | ~91–92% | 45× |
 | TinyASR Hindi / Marathi / Urdu | HI, MR, UR | 31.9 MB | ~82–90% | 45× |
+| TinyASR Arabic | Arabic | 31.3 MB | ~95% | 45× |
+| TinyASR Japanese | Japanese | 38.8 MB | ~92% | 45× |
+| TinyASR Korean | Korean | 37.8 MB | ~94–95% | 45× |
+| TinyASR Chinese | Chinese | 37.2 MB | ~90% | 45× |
+| TinyASR Vietnamese | Vietnamese | 36.8 MB | ~93% | 45× |
+| TinyASR Turkish / Azerbaijani | TR, AZ | 31.3 MB | ~92–93% | 45× |
+| TinyASR Indonesian / Malay | ID, MS | 31.3 MB | ~91–94% | 45× |
+| TinyASR Persian | Persian | 35.8 MB | ~94% | 45× |
+| TinyASR Polish / Czech / Slovak | PL, CS, SK | 31.8 MB | ~92–94% | 45× |
+| TinyASR Dutch / Swedish / Norwegian / Danish / Icelandic / Afrikaans | NL, SV, NO, DA, IS, AF | 38.3 MB | ~81–89% | 45× |
+| TinyASR Thai / Lao | TH, LO | 36.8 MB | ~85–91% | 45× |
+| TinyASR Bengali | Bengali | 35.8 MB | ~86% | 45× |
+| TinyASR Ukrainian | Ukrainian | 36.8 MB | ~88–93% | 45× |
+| TinyASR Romanian / Albanian | RO, SQ | 36.8 MB | ~89% | 45× |
+| TinyASR Hungarian / Finnish / Estonian | HU, FI, ET | 37.8 MB | ~86–91% | 45× |
+| TinyASR Kazakh / Kyrgyz | KK, KY | 37.8 MB | ~90–92% | 45× |
+| TinyASR Uzbek | Uzbek | 34.2 MB | ~90% | 45× |
+| TinyASR Tamil / Telugu / Kannada / Malayalam | TA, TE, KN, ML | 38.7 MB | ~75–82% | 45× |
+| TinyASR Burmese | Burmese | 35.8 MB | ~93% | 45× |
+| TinyASR Greek | Greek | 35.8 MB | ~89% | 45× |
+| TinyASR Hebrew | Hebrew | 37.8 MB | ~80% | 45× |
+| TinyASR Mongolian | Mongolian | 36.7 MB | ~88% | 45× |
+| TinyASR Belarusian | Belarusian | 36.8 MB | ~89% | 45× |
+| TinyASR Amharic | Amharic | 36.7 MB | ~82% | 45× |
+| TinyASR Tajik | Tajik | 36.7 MB | ~88% | 45× |
+| TinyASR Lithuanian / Latvian | LT, LV | 36.8 MB | ~88–93% | 45× |
+| TinyASR Georgian / Armenian | KA, HY | 36.8 MB | ~87% | 45× |
+| TinyASR Bulgarian / Serbian / Croatian / Bosnian / Slovenian / Macedonian | BG, SR, HR, BS, SL, MK | 36.8 MB | ~91% | 45× |
+| TinyASR Gujarati / Bengali / Punjabi / Sinhala / Odia / Assamese | GU, BN, PA, SI, OR, AS | 38.3 MB | ~80–82% | 45× |
+| TinyASR Kurdish | Kurdish | 36.8 MB | ~65% | 45× |
+| TinyASR Cantonese | Cantonese | 39.7 MB | ~89% | 45× |
+| TinyASR English / Persian | EN, FA | 30.1 MB | ~92% | 45× |
+| TinyASR English / Khmer | EN, KM | 30.1 MB | ~92% | 45× |
+| TinyASR Turkmen | Turkmen | 36.8 MB | unscored | 45× |
+| TinyASR Tatar / Bashkir | TT, BA | 37.8 MB | unscored | 45× |
 
 **Whisper** — whisper.cpp GGML, English
 

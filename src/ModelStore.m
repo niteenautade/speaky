@@ -63,18 +63,120 @@ static NSString *const kModelStoreErrorDomain = @"com.tinyasr.handy.models";
 @property (nonatomic, copy) NSString *label;
 @property (nonatomic, copy) void (^onProgress)(int64_t received, int64_t expected);
 @property (nonatomic, copy) void (^onComplete)(NSError * _Nullable error);
+/// Bytes already on disk from an interrupted attempt. When > 0 the request
+/// asks for the remainder with a Range header and appends to the part file.
+@property (nonatomic, assign) int64_t resumeOffset;
+/// Path of the partial file that survives an interruption.
+@property (nonatomic, strong, nullable) NSURL *partURL;
 @end
 
 @implementation SingleDownloadTask {
     NSURLSession *_session;
     BOOL _completed;
+    NSURLSessionDataTask *_task;
+    FILE *_partHandle;
+    int64_t _expectedTotal;
 }
 
 - (void)startWithURL:(NSURL *)url {
     NSURLSessionConfiguration *cfg = [NSURLSessionConfiguration ephemeralSessionConfiguration];
     _session = [NSURLSession sessionWithConfiguration:cfg delegate:self delegateQueue:nil];
-    NSURLSessionDownloadTask *task = [_session downloadTaskWithURL:url];
-    [task resume];
+
+    NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:url];
+    if (self.resumeOffset > 0 && self.partURL) {
+        [req setValue:[NSString stringWithFormat:@"bytes=%lld-", (long long)self.resumeOffset]
+   forHTTPHeaderField:@"Range"];
+    }
+    _task = [_session dataTaskWithRequest:req];
+    [_task resume];
+}
+
+// When resuming we append to the part file ourselves; URLSession streams chunks
+// through this delegate so an interruption leaves a usable prefix behind.
+- (void)URLSession:(NSURLSession *)session
+          dataTask:(NSURLSessionDataTask *)dataTask
+didReceiveResponse:(NSURLResponse *)response
+ completionHandler:(void (^)(NSURLSessionResponseDisposition))completionHandler {
+    NSHTTPURLResponse *http = [response isKindOfClass:[NSHTTPURLResponse class]]
+        ? (NSHTTPURLResponse *)response : nil;
+    long status = http ? (long)http.statusCode : 200;
+    self->_expectedTotal = response.expectedContentLength > 0
+        ? response.expectedContentLength + self.resumeOffset : -1;
+
+    // A server that ignores Range answers 200 with the whole body; start over.
+    if (self.resumeOffset > 0 && status == 200) {
+        self.resumeOffset = 0;
+    }
+    if (status >= 400) {
+        NSError *err = [NSError errorWithDomain:kModelStoreErrorDomain code:status userInfo:@{
+            NSLocalizedDescriptionKey: [NSString stringWithFormat:@"Download failed for %@ (HTTP %ld)", self.label, status]
+        }];
+        if (self.onComplete) self.onComplete(err);
+        [_session invalidateAndCancel];
+        return;
+    }
+
+    if (self.partURL) {
+        NSFileManager *fm = [NSFileManager defaultManager];
+        if (self.resumeOffset > 0 && [fm fileExistsAtPath:self.partURL.path]) {
+            _partHandle = fopen(self.partURL.path.UTF8String, "ab");
+        } else {
+            [fm removeItemAtURL:self.partURL error:nil];
+            _partHandle = fopen(self.partURL.path.UTF8String, "wb");
+        }
+    }
+    completionHandler(NSURLSessionResponseAllow);
+}
+
+- (void)URLSession:(NSURLSession *)session
+          dataTask:(NSURLSessionDataTask *)dataTask
+    didReceiveData:(NSData *)data {
+    if (_partHandle) {
+        fwrite(data.bytes, 1, data.length, _partHandle);
+        fflush(_partHandle);
+    }
+    if (self.onProgress) {
+        self.onProgress(self.resumeOffset + (int64_t)dataTask.countOfBytesReceived,
+                        _expectedTotal);
+    }
+}
+
+- (void)URLSession:(NSURLSession *)session
+          dataTask:(NSURLSessionDataTask *)dataTask
+ didCompleteWithError:(NSError *)error {
+    if (_completed) return;
+    _completed = YES;
+    if (_partHandle) { fclose(_partHandle); _partHandle = NULL; }
+    [_session finishTasksAndInvalidate];
+
+    if (error) {
+        // Keep the part file so the next attempt resumes from here.
+        if (self.onComplete) self.onComplete(error);
+        return;
+    }
+
+    NSHTTPURLResponse *http = [dataTask.response isKindOfClass:[NSHTTPURLResponse class]]
+        ? (NSHTTPURLResponse *)dataTask.response : nil;
+    long status = http ? (long)http.statusCode : 200;
+    if (status < 200 || status >= 300) {
+        NSError *err = [NSError errorWithDomain:kModelStoreErrorDomain code:status userInfo:@{
+            NSLocalizedDescriptionKey: [NSString stringWithFormat:@"Download failed for %@ (HTTP %ld)", self.label, status]
+        }];
+        if (self.onComplete) self.onComplete(err);
+        return;
+    }
+
+    NSError *moveErr = nil;
+    NSFileManager *fm = [NSFileManager defaultManager];
+    if (self.partURL) {
+        [fm removeItemAtURL:self.destinationURL error:nil];
+        [fm moveItemAtURL:self.partURL toURL:self.destinationURL error:&moveErr];
+    }
+    if (self.onComplete) self.onComplete(moveErr);
+}
+
+- (void)dealloc {
+    if (_partHandle) fclose(_partHandle);
 }
 
 - (void)URLSession:(NSURLSession *)session
@@ -420,21 +522,37 @@ didFinishDownloadingToURL:(NSURL *)location {
 
             NSURL *downloadTemp = [targetDir URLByAppendingPathComponent:[spec.localFilename stringByAppendingString:@".download"]];
             NSURL *unpackedTemp = [targetDir URLByAppendingPathComponent:[spec.localFilename stringByAppendingString:@".tmp"]];
-            [fm removeItemAtURL:downloadTemp error:nil];
+            // The partial file survives an interruption so the next attempt can
+            // resume from where it stopped instead of starting at zero.
+            NSURL *partURL = [targetDir URLByAppendingPathComponent:[spec.localFilename stringByAppendingString:@".part"]];
             [fm removeItemAtURL:unpackedTemp error:nil];
 
             dispatch_semaphore_t sem = dispatch_semaphore_create(0);
             __block NSError *dlError = nil;
             int64_t baseBytes = completedBytes;
 
+            int64_t resumeOffset = 0;
+            NSDictionary *partAttrs = [fm attributesOfItemAtPath:partURL.path error:nil];
+            if (partAttrs) {
+                resumeOffset = [partAttrs[NSFileSize] longLongValue];
+                // A complete or oversized part file is not a prefix we can use.
+                if (spec.expectedBytes > 0 && resumeOffset >= spec.expectedBytes) {
+                    [fm removeItemAtURL:partURL error:nil];
+                    resumeOffset = 0;
+                }
+            }
+
             SingleDownloadTask *task = [[SingleDownloadTask alloc] init];
             task.destinationURL = downloadTemp;
             task.label = spec.localFilename;
+            task.partURL = partURL;
+            task.resumeOffset = resumeOffset;
             task.onProgress = ^(int64_t received, int64_t expected) {
                 int64_t denom = MAX(expected, spec.expectedBytes);
                 int64_t current = baseBytes + MIN(received, denom);
                 double frac = MIN(0.99, (double)current / (double)MAX(1, totalExpected));
-                progress(frac, [NSString stringWithFormat:@"Downloading %@…", spec.localFilename]);
+                NSString *prefix = resumeOffset > 0 ? @"Resuming " : @"Downloading ";
+                progress(frac, [NSString stringWithFormat:@"%@%@…", prefix, spec.localFilename]);
             };
             task.onComplete = ^(NSError * _Nullable err) {
                 dlError = err;
@@ -444,10 +562,28 @@ didFinishDownloadingToURL:(NSURL *)location {
             dispatch_semaphore_wait(sem, DISPATCH_TIME_FOREVER);
 
             if (dlError) {
-                [fm removeItemAtURL:downloadTemp error:nil];
+                // Keep partURL: it is the resume point for the next attempt.
                 completion(dlError);
                 return;
             }
+
+            // Verify the bytes landed before trusting the file. A truncated
+            // download used to pass every existence check and fail at load.
+            NSDictionary *doneAttrs = [fm attributesOfItemAtPath:downloadTemp.path error:nil];
+            int64_t gotBytes = doneAttrs ? [doneAttrs[NSFileSize] longLongValue] : 0;
+            BOOL sizeKnown = (spec.expectedBytes > 0);
+            if (sizeKnown && gotBytes != spec.expectedBytes) {
+                [fm removeItemAtURL:downloadTemp error:nil];
+                [fm removeItemAtURL:partURL error:nil];
+                NSError *sizeErr = [NSError errorWithDomain:kModelStoreErrorDomain code:-1001 userInfo:@{
+                    NSLocalizedDescriptionKey: [NSString stringWithFormat:
+                        @"Download of %@ was incomplete (%lld of %lld bytes). Try again.",
+                        spec.localFilename, (long long)gotBytes, (long long)spec.expectedBytes]
+                }];
+                completion(sizeErr);
+                return;
+            }
+            [fm removeItemAtURL:partURL error:nil];
 
             if (spec.isGzipped) {
                 double unpackFrac = MIN(0.99, (double)(baseBytes + spec.expectedBytes) / (double)MAX(1, totalExpected));

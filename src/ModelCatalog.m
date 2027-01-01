@@ -99,6 +99,482 @@
                                    accuracySummary:@"~92–95% (Good)"
                                     accuracyDetail:@"7.8% EN / 5.1% RU / 6.5% UK WER (FLEURS)"],
 
+            [[ASRModelDescriptor alloc] initWithID:@"tinyasr-am"
+                                       displayName:@"TinyASR Amharic"
+                                        engineKind:ASREngineKindTinyASR
+                                      languageCode:@"am"
+                                   languageSummary:@"Amharic"
+                                   remoteURLString:@"https://raw.githubusercontent.com/dkaraush/tinyasr/main/models/am.tzf.gz"
+                                     localFilename:@"am.tzf"
+                                         isGzipped:YES
+                                         sizeBytes:36730123
+                           estimatedRealtimeFactor:45.0
+                                  speedTierSummary:@"Ultra Fast"
+                                   accuracySummary:@"~82% (Fair)"
+                                    accuracyDetail:@"17.8% WER (FLEURS)"],
+
+            [[ASRModelDescriptor alloc] initWithID:@"tinyasr-ar"
+                                       displayName:@"TinyASR Arabic"
+                                        engineKind:ASREngineKindTinyASR
+                                      languageCode:@"ar"
+                                   languageSummary:@"Arabic"
+                                   remoteURLString:@"https://raw.githubusercontent.com/dkaraush/tinyasr/main/models/ar.tzf.gz"
+                                     localFilename:@"ar.tzf"
+                                         isGzipped:YES
+                                         sizeBytes:31288207
+                           estimatedRealtimeFactor:45.0
+                                  speedTierSummary:@"Ultra Fast"
+                                   accuracySummary:@"~95% (Good)"
+                                    accuracyDetail:@"5.0% WER (FLEURS)"],
+
+            [[ASRModelDescriptor alloc] initWithID:@"tinyasr-be"
+                                       displayName:@"TinyASR Belarusian"
+                                        engineKind:ASREngineKindTinyASR
+                                      languageCode:@"be"
+                                   languageSummary:@"Belarusian"
+                                   remoteURLString:@"https://raw.githubusercontent.com/dkaraush/tinyasr/main/models/be.tzf.gz"
+                                     localFilename:@"be.tzf"
+                                         isGzipped:YES
+                                         sizeBytes:36771925
+                           estimatedRealtimeFactor:45.0
+                                  speedTierSummary:@"Ultra Fast"
+                                   accuracySummary:@"~89% (Fair)"
+                                    accuracyDetail:@"10.6% WER (FLEURS)"],
+
+            [[ASRModelDescriptor alloc] initWithID:@"tinyasr-bg-sr-hr-bs-sl-mk"
+                                       displayName:@"TinyASR Bulgarian / Serbian / Croatian / Bosnian / Slovenian / Macedonian"
+                                        engineKind:ASREngineKindTinyASR
+                                      languageCode:@"bg"
+                                   languageSummary:@"BG, SR, HR, BS, SL, MK"
+                                   remoteURLString:@"https://raw.githubusercontent.com/dkaraush/tinyasr/main/models/bg-sr-hr-bs-sl-mk.tzf.gz"
+                                     localFilename:@"bg-sr-hr-bs-sl-mk.tzf"
+                                         isGzipped:YES
+                                         sizeBytes:36792926
+                           estimatedRealtimeFactor:45.0
+                                  speedTierSummary:@"Ultra Fast"
+                                   accuracySummary:@"~91% (Good)"
+                                    accuracyDetail:@"9.2% WER (FLEURS)"],
+
+            [[ASRModelDescriptor alloc] initWithID:@"tinyasr-bn"
+                                       displayName:@"TinyASR Bengali"
+                                        engineKind:ASREngineKindTinyASR
+                                      languageCode:@"bn"
+                                   languageSummary:@"Bengali"
+                                   remoteURLString:@"https://raw.githubusercontent.com/dkaraush/tinyasr/main/models/bn.tzf.gz"
+                                     localFilename:@"bn.tzf"
+                                         isGzipped:YES
+                                         sizeBytes:35834382
+                           estimatedRealtimeFactor:45.0
+                                  speedTierSummary:@"Ultra Fast"
+                                   accuracySummary:@"~86% (Fair)"
+                                    accuracyDetail:@"14.4% WER (FLEURS)"],
+
+            [[ASRModelDescriptor alloc] initWithID:@"tinyasr-el"
+                                       displayName:@"TinyASR Greek"
+                                        engineKind:ASREngineKindTinyASR
+                                      languageCode:@"el"
+                                   languageSummary:@"Greek"
+                                   remoteURLString:@"https://raw.githubusercontent.com/dkaraush/tinyasr/main/models/el.tzf.gz"
+                                     localFilename:@"el.tzf"
+                                         isGzipped:YES
+                                         sizeBytes:35845004
+                           estimatedRealtimeFactor:45.0
+                                  speedTierSummary:@"Ultra Fast"
+                                   accuracySummary:@"~89% (Fair)"
+                                    accuracyDetail:@"10.6% WER (FLEURS)"],
+
+            [[ASRModelDescriptor alloc] initWithID:@"tinyasr-en-fa"
+                                       displayName:@"TinyASR English / Persian"
+                                        engineKind:ASREngineKindTinyASR
+                                      languageCode:@"en"
+                                   languageSummary:@"EN, FA"
+                                   remoteURLString:@"https://raw.githubusercontent.com/dkaraush/tinyasr/main/models/en-fa.tzf.gz"
+                                     localFilename:@"en-fa.tzf"
+                                         isGzipped:YES
+                                         sizeBytes:30111631
+                           estimatedRealtimeFactor:45.0
+                                  speedTierSummary:@"Ultra Fast"
+                                   accuracySummary:@"~92% (Good)"
+                                    accuracyDetail:@"7.8% WER (FLEURS)"],
+
+            [[ASRModelDescriptor alloc] initWithID:@"tinyasr-en-km"
+                                       displayName:@"TinyASR English / Khmer"
+                                        engineKind:ASREngineKindTinyASR
+                                      languageCode:@"en"
+                                   languageSummary:@"EN, KM"
+                                   remoteURLString:@"https://raw.githubusercontent.com/dkaraush/tinyasr/main/models/en-km.tzf.gz"
+                                     localFilename:@"en-km.tzf"
+                                         isGzipped:YES
+                                         sizeBytes:30127841
+                           estimatedRealtimeFactor:45.0
+                                  speedTierSummary:@"Ultra Fast"
+                                   accuracySummary:@"~92% (Good)"
+                                    accuracyDetail:@"7.8% WER (FLEURS)"],
+
+            [[ASRModelDescriptor alloc] initWithID:@"tinyasr-fa"
+                                       displayName:@"TinyASR Persian"
+                                        engineKind:ASREngineKindTinyASR
+                                      languageCode:@"fa"
+                                   languageSummary:@"Persian"
+                                   remoteURLString:@"https://raw.githubusercontent.com/dkaraush/tinyasr/main/models/fa.tzf.gz"
+                                     localFilename:@"fa.tzf"
+                                         isGzipped:YES
+                                         sizeBytes:35815700
+                           estimatedRealtimeFactor:45.0
+                                  speedTierSummary:@"Ultra Fast"
+                                   accuracySummary:@"~94% (Good)"
+                                    accuracyDetail:@"5.5% WER (FLEURS)"],
+
+            [[ASRModelDescriptor alloc] initWithID:@"tinyasr-gu-bn-pa-si-or-as"
+                                       displayName:@"TinyASR Gujarati / Bengali / Punjabi / Sinhala / Odia / Assamese"
+                                        engineKind:ASREngineKindTinyASR
+                                      languageCode:@"gu"
+                                   languageSummary:@"GU, BN, PA, SI, OR, AS"
+                                   remoteURLString:@"https://raw.githubusercontent.com/dkaraush/tinyasr/main/models/gu-bn-pa-si-or-as.tzf.gz"
+                                     localFilename:@"gu-bn-pa-si-or-as.tzf"
+                                         isGzipped:YES
+                                         sizeBytes:38290793
+                           estimatedRealtimeFactor:45.0
+                                  speedTierSummary:@"Ultra Fast"
+                                   accuracySummary:@"~82% (Fair)"
+                                    accuracyDetail:@"17.6% WER (FLEURS)"],
+
+            [[ASRModelDescriptor alloc] initWithID:@"tinyasr-he"
+                                       displayName:@"TinyASR Hebrew"
+                                        engineKind:ASREngineKindTinyASR
+                                      languageCode:@"he"
+                                   languageSummary:@"Hebrew"
+                                   remoteURLString:@"https://raw.githubusercontent.com/dkaraush/tinyasr/main/models/he.tzf.gz"
+                                     localFilename:@"he.tzf"
+                                         isGzipped:YES
+                                         sizeBytes:37799563
+                           estimatedRealtimeFactor:45.0
+                                  speedTierSummary:@"Ultra Fast"
+                                   accuracySummary:@"~80% (Weak)"
+                                    accuracyDetail:@"20.3% WER (FLEURS)"],
+
+            [[ASRModelDescriptor alloc] initWithID:@"tinyasr-hu-fi-et"
+                                       displayName:@"TinyASR Hungarian / Finnish / Estonian"
+                                        engineKind:ASREngineKindTinyASR
+                                      languageCode:@"hu"
+                                   languageSummary:@"HU, FI, ET"
+                                   remoteURLString:@"https://raw.githubusercontent.com/dkaraush/tinyasr/main/models/hu-fi-et.tzf.gz"
+                                     localFilename:@"hu-fi-et.tzf"
+                                         isGzipped:YES
+                                         sizeBytes:37774766
+                           estimatedRealtimeFactor:45.0
+                                  speedTierSummary:@"Ultra Fast"
+                                   accuracySummary:@"~86% (Fair)"
+                                    accuracyDetail:@"13.6% WER (FLEURS)"],
+
+            [[ASRModelDescriptor alloc] initWithID:@"tinyasr-id-ms"
+                                       displayName:@"TinyASR Indonesian / Malay"
+                                        engineKind:ASREngineKindTinyASR
+                                      languageCode:@"id"
+                                   languageSummary:@"ID, MS"
+                                   remoteURLString:@"https://raw.githubusercontent.com/dkaraush/tinyasr/main/models/id-ms.tzf.gz"
+                                     localFilename:@"id-ms.tzf"
+                                         isGzipped:YES
+                                         sizeBytes:31307751
+                           estimatedRealtimeFactor:45.0
+                                  speedTierSummary:@"Ultra Fast"
+                                   accuracySummary:@"~94% (Good)"
+                                    accuracyDetail:@"5.9% WER (FLEURS)"],
+
+            [[ASRModelDescriptor alloc] initWithID:@"tinyasr-ja"
+                                       displayName:@"TinyASR Japanese"
+                                        engineKind:ASREngineKindTinyASR
+                                      languageCode:@"ja"
+                                   languageSummary:@"Japanese"
+                                   remoteURLString:@"https://raw.githubusercontent.com/dkaraush/tinyasr/main/models/ja.tzf.gz"
+                                     localFilename:@"ja.tzf"
+                                         isGzipped:YES
+                                         sizeBytes:38764152
+                           estimatedRealtimeFactor:45.0
+                                  speedTierSummary:@"Ultra Fast"
+                                   accuracySummary:@"~92% (Good)"
+                                    accuracyDetail:@"7.7% WER (FLEURS)"],
+
+            [[ASRModelDescriptor alloc] initWithID:@"tinyasr-ka-hy"
+                                       displayName:@"TinyASR Georgian / Armenian"
+                                        engineKind:ASREngineKindTinyASR
+                                      languageCode:@"ka"
+                                   languageSummary:@"KA, HY"
+                                   remoteURLString:@"https://raw.githubusercontent.com/dkaraush/tinyasr/main/models/ka-hy.tzf.gz"
+                                     localFilename:@"ka-hy.tzf"
+                                         isGzipped:YES
+                                         sizeBytes:36813389
+                           estimatedRealtimeFactor:45.0
+                                  speedTierSummary:@"Ultra Fast"
+                                   accuracySummary:@"~87% (Fair)"
+                                    accuracyDetail:@"13.2% WER (FLEURS)"],
+
+            [[ASRModelDescriptor alloc] initWithID:@"tinyasr-kk-ky"
+                                       displayName:@"TinyASR Kazakh / Kyrgyz"
+                                        engineKind:ASREngineKindTinyASR
+                                      languageCode:@"kk"
+                                   languageSummary:@"KK, KY"
+                                   remoteURLString:@"https://raw.githubusercontent.com/dkaraush/tinyasr/main/models/kk-ky.tzf.gz"
+                                     localFilename:@"kk-ky.tzf"
+                                         isGzipped:YES
+                                         sizeBytes:37766871
+                           estimatedRealtimeFactor:45.0
+                                  speedTierSummary:@"Ultra Fast"
+                                   accuracySummary:@"~92% (Good)"
+                                    accuracyDetail:@"7.9% WER (FLEURS)"],
+
+            [[ASRModelDescriptor alloc] initWithID:@"tinyasr-ko"
+                                       displayName:@"TinyASR Korean"
+                                        engineKind:ASREngineKindTinyASR
+                                      languageCode:@"ko"
+                                   languageSummary:@"Korean"
+                                   remoteURLString:@"https://raw.githubusercontent.com/dkaraush/tinyasr/main/models/ko.tzf.gz"
+                                     localFilename:@"ko.tzf"
+                                         isGzipped:YES
+                                         sizeBytes:37771646
+                           estimatedRealtimeFactor:45.0
+                                  speedTierSummary:@"Ultra Fast"
+                                   accuracySummary:@"~94% (Good)"
+                                    accuracyDetail:@"5.5% WER (FLEURS)"],
+
+            [[ASRModelDescriptor alloc] initWithID:@"tinyasr-ku"
+                                       displayName:@"TinyASR Kurdish"
+                                        engineKind:ASREngineKindTinyASR
+                                      languageCode:@"ku"
+                                   languageSummary:@"Kurdish"
+                                   remoteURLString:@"https://raw.githubusercontent.com/dkaraush/tinyasr/main/models/ku.tzf.gz"
+                                     localFilename:@"ku.tzf"
+                                         isGzipped:YES
+                                         sizeBytes:36787172
+                           estimatedRealtimeFactor:45.0
+                                  speedTierSummary:@"Ultra Fast"
+                                   accuracySummary:@"~65% (Weak)"
+                                    accuracyDetail:@"34.8% WER (FLEURS)"],
+
+            [[ASRModelDescriptor alloc] initWithID:@"tinyasr-lt-lv"
+                                       displayName:@"TinyASR Lithuanian / Latvian"
+                                        engineKind:ASREngineKindTinyASR
+                                      languageCode:@"lt"
+                                   languageSummary:@"LT, LV"
+                                   remoteURLString:@"https://raw.githubusercontent.com/dkaraush/tinyasr/main/models/lt-lv.tzf.gz"
+                                     localFilename:@"lt-lv.tzf"
+                                         isGzipped:YES
+                                         sizeBytes:36807639
+                           estimatedRealtimeFactor:45.0
+                                  speedTierSummary:@"Ultra Fast"
+                                   accuracySummary:@"~88% (Fair)"
+                                    accuracyDetail:@"12.1% WER (FLEURS)"],
+
+            [[ASRModelDescriptor alloc] initWithID:@"tinyasr-mn"
+                                       displayName:@"TinyASR Mongolian"
+                                        engineKind:ASREngineKindTinyASR
+                                      languageCode:@"mn"
+                                   languageSummary:@"Mongolian"
+                                   remoteURLString:@"https://raw.githubusercontent.com/dkaraush/tinyasr/main/models/mn.tzf.gz"
+                                     localFilename:@"mn.tzf"
+                                         isGzipped:YES
+                                         sizeBytes:36715471
+                           estimatedRealtimeFactor:45.0
+                                  speedTierSummary:@"Ultra Fast"
+                                   accuracySummary:@"~88% (Fair)"
+                                    accuracyDetail:@"11.9% WER (FLEURS)"],
+
+            [[ASRModelDescriptor alloc] initWithID:@"tinyasr-my"
+                                       displayName:@"TinyASR Burmese"
+                                        engineKind:ASREngineKindTinyASR
+                                      languageCode:@"my"
+                                   languageSummary:@"Burmese"
+                                   remoteURLString:@"https://raw.githubusercontent.com/dkaraush/tinyasr/main/models/my.tzf.gz"
+                                     localFilename:@"my.tzf"
+                                         isGzipped:YES
+                                         sizeBytes:35838550
+                           estimatedRealtimeFactor:45.0
+                                  speedTierSummary:@"Ultra Fast"
+                                   accuracySummary:@"~93% (Good)"
+                                    accuracyDetail:@"6.8% WER (FLEURS)"],
+
+            [[ASRModelDescriptor alloc] initWithID:@"tinyasr-nl-sv-no-da-is-af"
+                                       displayName:@"TinyASR Dutch / Swedish / Norwegian / Danish / Icelandic / Afrikaans"
+                                        engineKind:ASREngineKindTinyASR
+                                      languageCode:@"nl"
+                                   languageSummary:@"NL, SV, NO, DA, IS, AF"
+                                   remoteURLString:@"https://raw.githubusercontent.com/dkaraush/tinyasr/main/models/nl-sv-no-da-is-af.tzf.gz"
+                                     localFilename:@"nl-sv-no-da-is-af.tzf"
+                                         isGzipped:YES
+                                         sizeBytes:38278216
+                           estimatedRealtimeFactor:45.0
+                                  speedTierSummary:@"Ultra Fast"
+                                   accuracySummary:@"~89% (Fair)"
+                                    accuracyDetail:@"11.3% WER (FLEURS)"],
+
+            [[ASRModelDescriptor alloc] initWithID:@"tinyasr-pl-cs-sk"
+                                       displayName:@"TinyASR Polish / Czech / Slovak"
+                                        engineKind:ASREngineKindTinyASR
+                                      languageCode:@"pl"
+                                   languageSummary:@"PL, CS, SK"
+                                   remoteURLString:@"https://raw.githubusercontent.com/dkaraush/tinyasr/main/models/pl-cs-sk.tzf.gz"
+                                     localFilename:@"pl-cs-sk.tzf"
+                                         isGzipped:YES
+                                         sizeBytes:31813790
+                           estimatedRealtimeFactor:45.0
+                                  speedTierSummary:@"Ultra Fast"
+                                   accuracySummary:@"~93% (Good)"
+                                    accuracyDetail:@"7.0% WER (FLEURS)"],
+
+            [[ASRModelDescriptor alloc] initWithID:@"tinyasr-ro-sq"
+                                       displayName:@"TinyASR Romanian / Albanian"
+                                        engineKind:ASREngineKindTinyASR
+                                      languageCode:@"ro"
+                                   languageSummary:@"RO, SQ"
+                                   remoteURLString:@"https://raw.githubusercontent.com/dkaraush/tinyasr/main/models/ro-sq.tzf.gz"
+                                     localFilename:@"ro-sq.tzf"
+                                         isGzipped:YES
+                                         sizeBytes:36809390
+                           estimatedRealtimeFactor:45.0
+                                  speedTierSummary:@"Ultra Fast"
+                                   accuracySummary:@"~89% (Fair)"
+                                    accuracyDetail:@"10.9% WER (FLEURS)"],
+
+            [[ASRModelDescriptor alloc] initWithID:@"tinyasr-ta-te-kn-ml"
+                                       displayName:@"TinyASR Tamil / Telugu / Kannada / Malayalam"
+                                        engineKind:ASREngineKindTinyASR
+                                      languageCode:@"ta"
+                                   languageSummary:@"TA, TE, KN, ML"
+                                   remoteURLString:@"https://raw.githubusercontent.com/dkaraush/tinyasr/main/models/ta-te-kn-ml.tzf.gz"
+                                     localFilename:@"ta-te-kn-ml.tzf"
+                                         isGzipped:YES
+                                         sizeBytes:38749394
+                           estimatedRealtimeFactor:45.0
+                                  speedTierSummary:@"Ultra Fast"
+                                   accuracySummary:@"~75% (Weak)"
+                                    accuracyDetail:@"25.0% WER (FLEURS)"],
+
+            [[ASRModelDescriptor alloc] initWithID:@"tinyasr-tg"
+                                       displayName:@"TinyASR Tajik"
+                                        engineKind:ASREngineKindTinyASR
+                                      languageCode:@"tg"
+                                   languageSummary:@"Tajik"
+                                   remoteURLString:@"https://raw.githubusercontent.com/dkaraush/tinyasr/main/models/tg.tzf.gz"
+                                     localFilename:@"tg.tzf"
+                                         isGzipped:YES
+                                         sizeBytes:36742404
+                           estimatedRealtimeFactor:45.0
+                                  speedTierSummary:@"Ultra Fast"
+                                   accuracySummary:@"~88% (Fair)"
+                                    accuracyDetail:@"11.8% WER (FLEURS)"],
+
+            [[ASRModelDescriptor alloc] initWithID:@"tinyasr-th-lo"
+                                       displayName:@"TinyASR Thai / Lao"
+                                        engineKind:ASREngineKindTinyASR
+                                      languageCode:@"th"
+                                   languageSummary:@"TH, LO"
+                                   remoteURLString:@"https://raw.githubusercontent.com/dkaraush/tinyasr/main/models/th-lo.tzf.gz"
+                                     localFilename:@"th-lo.tzf"
+                                         isGzipped:YES
+                                         sizeBytes:36804890
+                           estimatedRealtimeFactor:45.0
+                                  speedTierSummary:@"Ultra Fast"
+                                   accuracySummary:@"~91% (Good)"
+                                    accuracyDetail:@"8.7% WER (FLEURS)"],
+
+            [[ASRModelDescriptor alloc] initWithID:@"tinyasr-tk"
+                                       displayName:@"TinyASR Turkmen"
+                                        engineKind:ASREngineKindTinyASR
+                                      languageCode:@"tk"
+                                   languageSummary:@"Turkmen"
+                                   remoteURLString:@"https://raw.githubusercontent.com/dkaraush/tinyasr/main/models/tk.tzf.gz"
+                                     localFilename:@"tk.tzf"
+                                         isGzipped:YES
+                                         sizeBytes:36778359
+                           estimatedRealtimeFactor:45.0
+                                  speedTierSummary:@"Ultra Fast"
+                                   accuracySummary:@"Unscored"
+                                    accuracyDetail:@"FLEURS not published for this language"],
+
+            [[ASRModelDescriptor alloc] initWithID:@"tinyasr-tr-az"
+                                       displayName:@"TinyASR Turkish / Azerbaijani"
+                                        engineKind:ASREngineKindTinyASR
+                                      languageCode:@"tr"
+                                   languageSummary:@"TR, AZ"
+                                   remoteURLString:@"https://raw.githubusercontent.com/dkaraush/tinyasr/main/models/tr-az.tzf.gz"
+                                     localFilename:@"tr-az.tzf"
+                                         isGzipped:YES
+                                         sizeBytes:31313514
+                           estimatedRealtimeFactor:45.0
+                                  speedTierSummary:@"Ultra Fast"
+                                   accuracySummary:@"~92% (Good)"
+                                    accuracyDetail:@"7.5% WER (FLEURS)"],
+
+            [[ASRModelDescriptor alloc] initWithID:@"tinyasr-tt-ba"
+                                       displayName:@"TinyASR Tatar / Bashkir"
+                                        engineKind:ASREngineKindTinyASR
+                                      languageCode:@"tt"
+                                   languageSummary:@"TT, BA"
+                                   remoteURLString:@"https://raw.githubusercontent.com/dkaraush/tinyasr/main/models/tt-ba.tzf.gz"
+                                     localFilename:@"tt-ba.tzf"
+                                         isGzipped:YES
+                                         sizeBytes:37754690
+                           estimatedRealtimeFactor:45.0
+                                  speedTierSummary:@"Ultra Fast"
+                                   accuracySummary:@"Unscored"
+                                    accuracyDetail:@"FLEURS not published for this language"],
+
+            [[ASRModelDescriptor alloc] initWithID:@"tinyasr-uz"
+                                       displayName:@"TinyASR Uzbek"
+                                        engineKind:ASREngineKindTinyASR
+                                      languageCode:@"uz"
+                                   languageSummary:@"Uzbek"
+                                   remoteURLString:@"https://raw.githubusercontent.com/dkaraush/tinyasr/main/models/uz.tzf.gz"
+                                     localFilename:@"uz.tzf"
+                                         isGzipped:YES
+                                         sizeBytes:34192850
+                           estimatedRealtimeFactor:45.0
+                                  speedTierSummary:@"Ultra Fast"
+                                   accuracySummary:@"~90% (Fair)"
+                                    accuracyDetail:@"10.1% WER (FLEURS)"],
+
+            [[ASRModelDescriptor alloc] initWithID:@"tinyasr-vi"
+                                       displayName:@"TinyASR Vietnamese"
+                                        engineKind:ASREngineKindTinyASR
+                                      languageCode:@"vi"
+                                   languageSummary:@"Vietnamese"
+                                   remoteURLString:@"https://raw.githubusercontent.com/dkaraush/tinyasr/main/models/vi.tzf.gz"
+                                     localFilename:@"vi.tzf"
+                                         isGzipped:YES
+                                         sizeBytes:36794081
+                           estimatedRealtimeFactor:45.0
+                                  speedTierSummary:@"Ultra Fast"
+                                   accuracySummary:@"~93% (Good)"
+                                    accuracyDetail:@"6.8% WER (FLEURS)"],
+
+            [[ASRModelDescriptor alloc] initWithID:@"tinyasr-yue"
+                                       displayName:@"TinyASR Cantonese"
+                                        engineKind:ASREngineKindTinyASR
+                                      languageCode:@"yue"
+                                   languageSummary:@"Cantonese"
+                                   remoteURLString:@"https://raw.githubusercontent.com/dkaraush/tinyasr/main/models/yue.tzf.gz"
+                                     localFilename:@"yue.tzf"
+                                         isGzipped:YES
+                                         sizeBytes:39728127
+                           estimatedRealtimeFactor:45.0
+                                  speedTierSummary:@"Ultra Fast"
+                                   accuracySummary:@"~89% (Fair)"
+                                    accuracyDetail:@"11.1% WER (FLEURS)"],
+
+            [[ASRModelDescriptor alloc] initWithID:@"tinyasr-zh"
+                                       displayName:@"TinyASR Chinese"
+                                        engineKind:ASREngineKindTinyASR
+                                      languageCode:@"zh"
+                                   languageSummary:@"Chinese"
+                                   remoteURLString:@"https://raw.githubusercontent.com/dkaraush/tinyasr/main/models/zh.tzf.gz"
+                                     localFilename:@"zh.tzf"
+                                         isGzipped:YES
+                                         sizeBytes:37248441
+                           estimatedRealtimeFactor:45.0
+                                  speedTierSummary:@"Ultra Fast"
+                                   accuracySummary:@"~90% (Fair)"
+                                    accuracyDetail:@"10.0% WER (FLEURS)"],
+
             [[ASRModelDescriptor alloc] initWithID:@"whisper-tiny-en-q5_1"
                                        displayName:@"Whisper Tiny.en (Q5_1)"
                                         engineKind:ASREngineKindWhisperCpp

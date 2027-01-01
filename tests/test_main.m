@@ -380,6 +380,35 @@ static void TestModelCatalogAndWhisperLinkage(void) {
         assert([ModelCatalog numericAccuracyForModel:byAccuracy[i - 1]] <= [ModelCatalog numericAccuracyForModel:byAccuracy[i]]);
     }
 
+    // TinyASR now ships the full multilingual set: every entry must point at
+    // a real model file, carry a language, and stay under the 64 MB ceiling.
+    NSArray<ASRModelDescriptor *> *tinyasrModels = [ModelCatalog allModels];
+    NSUInteger tinyasrCount = 0;
+    NSMutableSet<NSString *> *tinyasrLangs = [NSMutableSet set];
+    for (ASRModelDescriptor *m in tinyasrModels) {
+        if (m.engineKind != ASREngineKindTinyASR) continue;
+        tinyasrCount++;
+        assert(m.sizeBytes > 0 && m.sizeBytes < 64000000);
+        assert(m.languageCode.length > 0);
+        assert([m.remoteURLString hasSuffix:@".tzf.gz"]);
+        assert([m.localFilename hasSuffix:@".tzf"]);
+        assert([m.accuracyDetail containsString:@"WER"] || [m.accuracyDetail containsString:@"FLEURS"]);
+        [tinyasrLangs addObject:m.languageCode];
+    }
+    assert(tinyasrCount >= 38);
+    assert(tinyasrLangs.count >= 30);
+    assert([ModelCatalog modelWithID:@"tinyasr-ja"] != nil);
+    assert([ModelCatalog modelWithID:@"tinyasr-zh"] != nil);
+    assert([ModelCatalog modelWithID:@"tinyasr-ar"] != nil);
+    assert([ModelCatalog modelWithID:@"tinyasr-vi"] != nil);
+
+    // Accuracy string stays parseable for the sort column on the new entries.
+    for (ASRModelDescriptor *m in tinyasrModels) {
+        if (m.engineKind != ASREngineKindTinyASR) continue;
+        double v = [ModelCatalog numericAccuracyForModel:m];
+        assert(v >= 0.0 && v <= 100.0);
+    }
+
     assert(speaky_moonshine_load("/nonexistent/moonshine-model-dir") == NULL);
 
     assert([[ASRModelDescriptor formatBytes:32201841] isEqualToString:@"32.2 MB"]);

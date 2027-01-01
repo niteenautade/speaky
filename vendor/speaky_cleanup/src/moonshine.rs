@@ -519,6 +519,12 @@ impl SpeakyMoonshineModel {
     }
 
     pub fn transcribe(&self, samples: &[f32]) -> String {
+        self.transcribe_with_beam(samples, 1)
+    }
+
+    /// beam == 1 is greedy (the old behaviour). beam > 1 keeps that many
+    /// hypotheses alive and picks the best-scoring finished one.
+    pub fn transcribe_with_beam(&self, samples: &[f32], beam: usize) -> String {
         let dim = &self.dim;
         let d_model = dim.d_model;
         let n_heads = dim.n_heads;
@@ -618,104 +624,237 @@ impl SpeakyMoonshineModel {
             cross_kv.push((ck, cv));
         }
 
-        let mut self_k_cache: Vec<Vec<f32>> = (0..n_layers).map(|_| Vec::new()).collect();
-        let mut self_v_cache: Vec<Vec<f32>> = (0..n_layers).map(|_| Vec::new()).collect();
-
-        // Cap tokens proportional to audio duration (~6 tokens/sec * safety factor) to prevent hallucination.
+        // Cap tokens proportional to audio length (~6 tokens/sec * safety factor)
+        // to prevent runaway repetition.
         let max_steps = ((audio.len() as f32 / 16000.0) * 12.0 + 16.0).clamp(16.0, 256.0) as usize;
-        let mut out_ids = Vec::with_capacity(max_steps);
-        let mut cur_token = 1u32; // <s> = decoder_start_token_id = 1
 
-        for step in 0..max_steps {
-            let idx = (cur_token as usize) * d_model;
-            let mut dh = vec![0.0f32; d_model];
-            if idx + d_model <= self.emb.len() {
-                dh.copy_from_slice(&self.emb[idx..idx + d_model]);
+        let beam_width = beam.max(1);
+        if beam_width == 1 {
+            let mut out_ids: Vec<u32> = Vec::with_capacity(max_steps);
+            let mut cur_token = 1u32;
+            let mut k_cache: Vec<Vec<f32>> = (0..n_layers).map(|_| Vec::new()).collect();
+            let mut v_cache: Vec<Vec<f32>> = (0..n_layers).map(|_| Vec::new()).collect();
+            for step in 0..max_steps {
+                let logits = self.decoder_step(cur_token, step, &cross_kv, &mut k_cache, &mut v_cache, slen);
+                let next = argmax_token(&logits);
+                if next == 2 {
+                    break;
+                }
+                let n_out = out_ids.len();
+                if n_out >= 3 && out_ids[n_out - 3..].iter().all(|&t| t == next) {
+                    break;
+                }
+                out_ids.push(next);
+                cur_token = next;
             }
-
-            for (bi, layer) in self.dec_layers.iter().enumerate() {
-                let n0 = layer_norm(&dh, 1, d_model, &layer.ln0);
-                let mut q = layer.self_attn.q.forward(&n0, 1);
-                let mut k_new = layer.self_attn.k.forward(&n0, 1);
-                let v_new = layer.self_attn.v.forward(&n0, 1);
-                for hd in 0..n_heads {
-                    let off = hd * d_kv;
-                    apply_rope(&mut k_new[off..off + d_kv], step, dim.rotary_dim);
-                }
-                self_k_cache[bi].extend_from_slice(&k_new);
-                self_v_cache[bi].extend_from_slice(&v_new);
-                let sa = run_attn(
-                    dim,
-                    &layer.self_attn,
-                    &mut q,
-                    1,
-                    step,
-                    &self_k_cache[bi],
-                    &self_v_cache[bi],
-                    step + 1,
-                    true,
-                );
-                for i in 0..d_model {
-                    dh[i] += sa[i];
-                }
-
-                let n1 = layer_norm(&dh, 1, d_model, &layer.ln1);
-                let mut cq = layer.cross_attn.q.forward(&n1, 1);
-                let ca = run_attn(
-                    dim,
-                    &layer.cross_attn,
-                    &mut cq,
-                    1,
-                    step,
-                    &cross_kv[bi].0,
-                    &cross_kv[bi].1,
-                    slen,
-                    false,
-                );
-                for i in 0..d_model {
-                    dh[i] += ca[i];
-                }
-
-                let n2 = layer_norm(&dh, 1, d_model, &layer.ln2);
-                let up = layer.up_proj.forward(&n2, 1);
-                let half = up.len() / 2;
-                let mut gated = Vec::with_capacity(half);
-                for i in 0..half {
-                    gated.push(up[i] * silu(up[half + i]));
-                }
-                let o = layer.down_proj.forward(&gated, 1);
-                for i in 0..d_model {
-                    dh[i] += o[i];
-                }
-            }
-
-            let dnorm = layer_norm(&dh, 1, d_model, &self.dec_final_ln);
-            // Compute logits against tied embed_tokens table [vocab, d_model].
-            let mut best_id = 2u32;
-            let mut best_score = f32::NEG_INFINITY;
-            for vid in 0..dim.vocab {
-                let erow = &self.emb[vid * d_model..(vid + 1) * d_model];
-                let mut dot = 0.0f32;
-                for d in 0..d_model {
-                    dot += dnorm[d] * erow[d];
-                }
-                if dot > best_score {
-                    best_score = dot;
-                    best_id = vid as u32;
-                }
-            }
-
-            if best_id == 2 {
-                break; // </s>
-            }
-            let n_out = out_ids.len();
-            if n_out >= 3 && out_ids[n_out - 3..].iter().all(|&t| t == best_id) {
-                break;
-            }
-            out_ids.push(best_id);
-            cur_token = best_id;
+            return self.tok.decode(&out_ids);
         }
 
-        self.tok.decode(&out_ids)
+        // Beam search: each hypothesis carries its own self-attention cache and
+        // running score; finished ones are kept aside and the best wins.
+        struct Hyp {
+            ids: Vec<u32>,
+            score: f32,
+            last: u32,
+            k: Vec<Vec<f32>>,
+            v: Vec<Vec<f32>>,
+            done: bool,
+        }
+        let mut hyps: Vec<Hyp> = vec![Hyp {
+            ids: Vec::new(),
+            score: 0.0,
+            last: 1,
+            k: (0..n_layers).map(|_| Vec::new()).collect(),
+            v: (0..n_layers).map(|_| Vec::new()).collect(),
+            done: false,
+        }];
+        let mut finished: Vec<Hyp> = Vec::new();
+
+        for step in 0..max_steps {
+            // One forward pass per live hypothesis; keep the cache it produced
+            // so children inherit it without recomputing.
+            struct Scored {
+                tok: u32,
+                score: f32,
+                k: Vec<Vec<f32>>,
+                v: Vec<Vec<f32>>,
+                parent: usize,
+            }
+            let mut candidates: Vec<Scored> = Vec::new();
+            for (hi, h) in hyps.iter().enumerate() {
+                if h.done {
+                    continue;
+                }
+                let mut k = h.k.clone();
+                let mut v = h.v.clone();
+                let logits = self.decoder_step(h.last, step, &cross_kv, &mut k, &mut v, slen);
+                for (tok, lp) in top_k_tokens(&logits, beam_width) {
+                    candidates.push(Scored { tok, score: h.score + lp, k: k.clone(), v: v.clone(), parent: hi });
+                }
+            }
+            candidates.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap_or(std::cmp::Ordering::Equal));
+            candidates.truncate(beam_width);
+
+            let mut next_hyps: Vec<Hyp> = Vec::new();
+            for c in candidates {
+                let parent = &hyps[c.parent];
+                let mut ids = parent.ids.clone();
+                let mut h = Hyp { ids: Vec::new(), score: c.score, last: c.tok, k: c.k, v: c.v, done: false };
+                let tok = c.tok;
+                if tok == 2 {
+                    h.ids = ids;
+                    h.done = true;
+                    finished.push(h);
+                    continue;
+                }
+                ids.push(tok);
+                let n = ids.len();
+                if n >= 3 && ids[n - 3..].iter().all(|&t| t == tok) {
+                    h.ids = ids;
+                    h.done = true;
+                    finished.push(h);
+                    continue;
+                }
+                h.ids = ids;
+                next_hyps.push(h);
+            }
+            if next_hyps.is_empty() {
+                break;
+            }
+            hyps = next_hyps;
+        }
+        hyps.extend(finished);
+        hyps.sort_by(|a, b| {
+            let sa = a.score / (a.ids.len() as f32 + 1.0);
+            let sb = b.score / (b.ids.len() as f32 + 1.0);
+            sb.partial_cmp(&sa).unwrap_or(std::cmp::Ordering::Equal)
+        });
+        match hyps.first() {
+            Some(best) => self.tok.decode(&best.ids),
+            None => String::new(),
+        }
     }
+
+    /// Runs the decoder for one step and returns the logits over the vocabulary.
+    fn decoder_step(
+        &self,
+        cur_token: u32,
+        step: usize,
+        cross_kv: &[(Vec<f32>, Vec<f32>)],
+        self_k_cache: &mut [Vec<f32>],
+        self_v_cache: &mut [Vec<f32>],
+        slen: usize,
+    ) -> Vec<f32> {
+        let dim = &self.dim;
+        let d_model = dim.d_model;
+        let n_heads = dim.n_heads;
+        let d_kv = dim.d_kv;
+
+        let idx = (cur_token as usize) * d_model;
+        let mut dh = vec![0.0f32; d_model];
+        if idx + d_model <= self.emb.len() {
+            dh.copy_from_slice(&self.emb[idx..idx + d_model]);
+        }
+
+        for (bi, layer) in self.dec_layers.iter().enumerate() {
+            let n0 = layer_norm(&dh, 1, d_model, &layer.ln0);
+            let mut q = layer.self_attn.q.forward(&n0, 1);
+            let mut k_new = layer.self_attn.k.forward(&n0, 1);
+            let v_new = layer.self_attn.v.forward(&n0, 1);
+            for hd in 0..n_heads {
+                let off = hd * d_kv;
+                apply_rope(&mut k_new[off..off + d_kv], step, dim.rotary_dim);
+            }
+            self_k_cache[bi].extend_from_slice(&k_new);
+            self_v_cache[bi].extend_from_slice(&v_new);
+            let sa = run_attn(
+                dim,
+                &layer.self_attn,
+                &mut q,
+                1,
+                step,
+                &self_k_cache[bi],
+                &self_v_cache[bi],
+                step + 1,
+                true,
+            );
+            for i in 0..d_model {
+                dh[i] += sa[i];
+            }
+
+            let n1 = layer_norm(&dh, 1, d_model, &layer.ln1);
+            let mut cq = layer.cross_attn.q.forward(&n1, 1);
+            let ca = run_attn(
+                dim,
+                &layer.cross_attn,
+                &mut cq,
+                1,
+                step,
+                &cross_kv[bi].0,
+                &cross_kv[bi].1,
+                slen,
+                false,
+            );
+            for i in 0..d_model {
+                dh[i] += ca[i];
+            }
+
+            let n2 = layer_norm(&dh, 1, d_model, &layer.ln2);
+            let up = layer.up_proj.forward(&n2, 1);
+            let half = up.len() / 2;
+            let mut gated = Vec::with_capacity(half);
+            for i in 0..half {
+                gated.push(up[i] * silu(up[half + i]));
+            }
+            let o = layer.down_proj.forward(&gated, 1);
+            for i in 0..d_model {
+                dh[i] += o[i];
+            }
+        }
+
+        let dnorm = layer_norm(&dh, 1, d_model, &self.dec_final_ln);
+        let mut logits = vec![f32::NEG_INFINITY; dim.vocab];
+        for vid in 0..dim.vocab {
+            let erow = &self.emb[vid * d_model..(vid + 1) * d_model];
+            let mut dot = 0.0f32;
+            for d in 0..d_model {
+                dot += dnorm[d] * erow[d];
+            }
+            logits[vid] = dot;
+        }
+        logits
+    }
+}
+
+fn argmax_token(logits: &[f32]) -> u32 {
+    let mut best = 2u32;
+    let mut best_score = f32::NEG_INFINITY;
+    for (i, &v) in logits.iter().enumerate() {
+        if v > best_score {
+            best_score = v;
+            best = i as u32;
+        }
+    }
+    best
+}
+
+/// Top-n tokens by logit, converted to log-probabilities for beam scoring.
+fn top_k_tokens(logits: &[f32], k: usize) -> Vec<(u32, f32)> {
+    let mut it: Vec<(usize, f32)> = logits.iter().map(|&v| (0, v)).collect();
+    for (i, slot) in it.iter_mut().enumerate() {
+        *slot = (i, logits[i]);
+    }
+    let max = logits.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+    let mut sum = 0.0f32;
+    for &v in logits {
+        sum += (v - max).exp();
+    }
+    let log_norm = sum.ln();
+    let mut scored: Vec<(u32, f32)> = it
+        .iter()
+        .map(|&(i, v)| (i as u32, v - max - log_norm))
+        .collect();
+    scored.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+    scored.truncate(k);
+    scored
 }

@@ -115,12 +115,23 @@ pub extern "C" fn speaky_moonshine_transcribe(
     samples: *const f32,
     n_samples: usize,
 ) -> *mut c_char {
+    speaky_moonshine_transcribe_beam(model, samples, n_samples, 1)
+}
+
+/// beam == 1 keeps the original greedy decode; beam > 1 runs beam search.
+#[no_mangle]
+pub extern "C" fn speaky_moonshine_transcribe_beam(
+    model: *const SpeakyMoonshineModel,
+    samples: *const f32,
+    n_samples: usize,
+    beam: u32,
+) -> *mut c_char {
     if model.is_null() || samples.is_null() || n_samples == 0 {
         return to_c_string(String::new());
     }
     let slice = unsafe { std::slice::from_raw_parts(samples, n_samples) };
     let m = unsafe { &*model };
-    to_c_string(m.transcribe(slice))
+    to_c_string(m.transcribe_with_beam(slice, beam.max(1) as usize))
 }
 
 #[no_mangle]

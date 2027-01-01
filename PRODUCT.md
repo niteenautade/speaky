@@ -20,7 +20,7 @@ Speaky is a lightweight, 100% offline push-to-talk dictation app for macOS. Hold
 
 ## Positioning
 
-Offline on-device inference with 29 open-source ASR models (tinyasr, whisper.cpp, Moonshine, Shruti, Parakeet) in one catalog, plus shortcut-safe Option push-to-talk. A neighboring cloud dictation product cannot truthfully copy "no network calls, no accounts".
+Offline on-device inference with 63 open-source ASR models (tinyasr, whisper.cpp, Moonshine, Shruti, Parakeet) in one catalog, plus shortcut-safe Option push-to-talk. A neighboring cloud dictation product cannot truthfully copy "no network calls, no accounts".
 
 ## Operating Context
 
@@ -28,7 +28,7 @@ Visitors arrive from GitHub or word of mouth, usually on a Mac. They evaluate pr
 
 ## Capabilities and Constraints
 
-- Facts are fixed: 29 models, 9 languages, macOS 11.0+, Intel & Apple Silicon, free & open source, version 1.6.1. Parakeet GGUF models need macOS 13.0+.
+- Facts are fixed: 63 models, 36 languages, macOS 11.0+, Intel & Apple Silicon, free & open source, version 1.6.1. Parakeet GGUF models need macOS 13.0+.
 - Must stay a single static HTML file with self-hosted Archivo font and existing screenshot assets in `docs/assets/`.
 - No invented claims, testimonials, benchmarks, or pricing.
 

@@ -8,6 +8,7 @@ static NSString *const kMoonshineErrorDomain = @"com.tinyasr.handy.moonshine";
     SpeakyMoonshineModel *_model;
     dispatch_queue_t _queue;
     NSString *_modelID;
+    uint32_t _beamWidth;
     BOOL _sessionActive;
     NSMutableData *_samplesData;
     double _accumulatedDecodeSeconds;
@@ -56,6 +57,9 @@ static NSString *const kMoonshineErrorDomain = @"com.tinyasr.handy.moonshine";
     dispatch_sync(_queue, ^{
         self->_samplesData = [NSMutableData data];
         self->_accumulatedDecodeSeconds = 0.0;
+        // The beam width now reaches the decoder: 1 is greedy, >1 is beam
+        // search. It used to be accepted and silently dropped.
+        self->_beamWidth = beamWidth > 0 ? beamWidth : 1;
         self->_sessionActive = YES;
     });
     return YES;
@@ -92,7 +96,7 @@ static NSString *const kMoonshineErrorDomain = @"com.tinyasr.handy.moonshine";
         }
 
         CFTimeInterval t0 = CACurrentMediaTime();
-        char *raw = speaky_moonshine_transcribe(s->_model, (const float *)s->_samplesData.bytes, sampleCount);
+        char *raw = speaky_moonshine_transcribe_beam(s->_model, (const float *)s->_samplesData.bytes, sampleCount, s->_beamWidth);
         double decodeSeconds = CACurrentMediaTime() - t0;
         s->_accumulatedDecodeSeconds += decodeSeconds;
 
