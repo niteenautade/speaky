@@ -265,6 +265,18 @@ static void TestModelCatalogAndWhisperLinkage(void) {
         assert([p.remoteURLString hasSuffix:p.localFilename]);
     }
 
+    // Moonshine Streaming Tiny runs on the transcribe.cpp runtime the Parakeet
+    // engine loads, so it is Parakeet-kind but must not be labelled Parakeet.
+    ASRModelDescriptor *mst = [ModelCatalog modelWithID:@"moonshine-streaming-tiny-q8_0"];
+    assert(mst != nil);
+    assert(mst.engineKind == ASREngineKindParakeet);
+    assert([mst.engineLabel isEqualToString:@"moonshine-gguf"]);
+    assert([mst.languageCode isEqualToString:@"en"]);
+    assert(mst.sizeBytes > 0 && mst.sizeBytes < 60000000);
+    assert([mst.localFilename hasSuffix:@".gguf"]);
+    assert([mst.remoteURLString hasSuffix:mst.localFilename]);
+    assert([mst.engineLabel rangeOfString:@"parakeet"].location == NSNotFound);
+
     ASRModelDescriptor *moonshine = [ModelCatalog modelWithID:@"moonshine-tiny-q8"];
     ASRModelDescriptor *shruti = [ModelCatalog modelWithID:@"shruti-hi"];
     assert(moonshine != nil && shruti != nil);

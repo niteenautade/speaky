@@ -41,6 +41,39 @@
     return self;
 }
 
+- (instancetype)initWithID:(NSString *)modelID
+               displayName:(NSString *)displayName
+                engineKind:(ASREngineKind)engineKind
+              engineLabelOverride:(nullable NSString *)engineLabelOverride
+              languageCode:(NSString *)languageCode
+           languageSummary:(NSString *)languageSummary
+           remoteURLString:(NSString *)remoteURLString
+             localFilename:(NSString *)localFilename
+                 isGzipped:(BOOL)isGzipped
+                 sizeBytes:(int64_t)sizeBytes
+   estimatedRealtimeFactor:(double)estimatedRTF
+          speedTierSummary:(NSString *)speedTierSummary
+           accuracySummary:(NSString *)accuracySummary
+            accuracyDetail:(NSString *)accuracyDetail {
+    self = [self initWithID:modelID
+                displayName:displayName
+                 engineKind:engineKind
+               languageCode:languageCode
+            languageSummary:languageSummary
+            remoteURLString:remoteURLString
+              localFilename:localFilename
+                  isGzipped:isGzipped
+                  sizeBytes:sizeBytes
+    estimatedRealtimeFactor:estimatedRTF
+           speedTierSummary:speedTierSummary
+            accuracySummary:accuracySummary
+             accuracyDetail:accuracyDetail];
+    if (self && engineLabelOverride.length > 0) {
+        _engineLabel = [engineLabelOverride copy];
+    }
+    return self;
+}
+
 + (NSString *)formatBytes:(int64_t)bytes {
     double mb = (double)bytes / 1000000.0;
     if (mb >= 100.0) {
@@ -917,6 +950,24 @@
                                   speedTierSummary:@"Ultra Fast"
                                    accuracySummary:@"~97.5% (High)"
                                     accuracyDetail:@"2.53% WER (LibriSpeech test-clean) • Parakeet TDT-CTC 110M GGUF • English • ~149× RT on M4 CPU (published)"],
+
+            // Moonshine Streaming Tiny (Q8_0 GGUF) runs on the transcribe.cpp
+            // runtime the Parakeet engine already loads — no new engine. It is
+            // English-only, so the language pin in that engine costs nothing.
+            [[ASRModelDescriptor alloc] initWithID:@"moonshine-streaming-tiny-q8_0"
+                                       displayName:@"Moonshine Streaming Tiny (Q8_0)"
+                                        engineKind:ASREngineKindParakeet
+                              engineLabelOverride:@"moonshine-gguf"
+                                      languageCode:@"en"
+                                   languageSummary:@"English"
+                                   remoteURLString:@"https://huggingface.co/handy-computer/moonshine-streaming-tiny-gguf/resolve/main/moonshine-streaming-tiny-Q8_0.gguf"
+                                     localFilename:@"moonshine-streaming-tiny-Q8_0.gguf"
+                                         isGzipped:NO
+                                         sizeBytes:50462816
+                           estimatedRealtimeFactor:9.0
+                                  speedTierSummary:@"Fast"
+                                   accuracySummary:@"~88% (Fair)"
+                                    accuracyDetail:@"12.00% WER (Open ASR Leaderboard avg) • Moonshine Streaming Tiny 34M • GGUF Q8_0 • English • ~9× RT measured on this Mac"],
 
             [[ASRModelDescriptor alloc] initWithID:@"tinyasr-fr-de"
                                        displayName:@"TinyASR French / German"

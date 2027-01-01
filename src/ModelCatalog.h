@@ -15,6 +15,24 @@ typedef NS_ENUM(NSInteger, ASREngineKind) {
 @property (nonatomic, copy, readonly) NSString *modelID;
 @property (nonatomic, copy, readonly) NSString *displayName;
 @property (nonatomic, copy, readonly) NSString *engineLabel;
+
+/// Optional label override for models that run on a shared runtime but are
+/// not that engine's own family (a Moonshine GGUF on the transcribe.cpp
+/// runtime would otherwise be labelled "parakeet-gguf").
+- (instancetype)initWithID:(NSString *)modelID
+               displayName:(NSString *)displayName
+                engineKind:(ASREngineKind)engineKind
+              engineLabelOverride:(nullable NSString *)engineLabelOverride
+              languageCode:(NSString *)languageCode
+           languageSummary:(NSString *)languageSummary
+           remoteURLString:(NSString *)remoteURLString
+             localFilename:(NSString *)localFilename
+                 isGzipped:(BOOL)isGzipped
+                 sizeBytes:(int64_t)sizeBytes
+   estimatedRealtimeFactor:(double)estimatedRTF
+          speedTierSummary:(NSString *)speedTierSummary
+           accuracySummary:(NSString *)accuracySummary
+            accuracyDetail:(NSString *)accuracyDetail;
 @property (nonatomic, assign, readonly) ASREngineKind engineKind;
 @property (nonatomic, copy, readonly) NSString *languageCode;
 @property (nonatomic, copy, readonly) NSString *languageSummary;

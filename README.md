@@ -65,7 +65,7 @@ shasum -a 256 -c Speaky-1.7.0.dmg.sha256
 
 ## Supported ASR models
 
-63 open-source models across 36 languages, all running on-device. Sizes are download sizes; speed is realtime factor (audio seconds per decode second), measured on this Mac unless noted. Pick one in **Settings → Models**.
+64 open-source models across 36 languages, all running on-device. Sizes are download sizes; speed is realtime factor (audio seconds per decode second), measured on this Mac unless noted. Pick one in **Settings → Models**.
 
 **TinyASR** — Zipformer, INT4, ~30–40 MB, ~45× realtime. 38 models covering 75+ languages, all from the same engine.
 
@@ -122,10 +122,11 @@ shasum -a 256 -c Speaky-1.7.0.dmg.sha256
 | Whisper Small.en | Q5_1 | 190.1 MB | ~96.5% | 3× |
 | Whisper Small.en | F16 | 487.6 MB | ~96.8% | 2× |
 
-**Moonshine** — ONNX INT8, 8 languages
+**Moonshine** — ONNX INT8 + GGUF streaming, 8 languages
 
 | Model | Language | Size | Accuracy | Speed |
 | --- | --- | ---: | ---: | ---: |
+| Moonshine Streaming Tiny (Q8_0 GGUF) | English | 50.5 MB | ~88% | ~9× |
 | Moonshine Tiny (Q8) | English | 31.5 MB | ~94% | 3.3× |
 | Moonshine Tiny Japanese | Japanese | 31.8 MB | ~90% | 2.8× |
 | Moonshine Tiny Mandarin | Mandarin | 31.8 MB | ~94% | 3.0× |

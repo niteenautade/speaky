@@ -20,7 +20,7 @@ Speaky is a lightweight, 100% offline push-to-talk dictation app for macOS. Hold
 
 ## Positioning
 
-Offline on-device inference with 63 open-source ASR models (tinyasr, whisper.cpp, Moonshine, Shruti, Parakeet) in one catalog, plus shortcut-safe Option push-to-talk. A neighboring cloud dictation product cannot truthfully copy "no network calls, no accounts".
+Offline on-device inference with 64 open-source ASR models (tinyasr, whisper.cpp, Moonshine, Shruti, Parakeet) in one catalog, plus shortcut-safe Option push-to-talk. A neighboring cloud dictation product cannot truthfully copy "no network calls, no accounts".
 
 ## Operating Context
 
@@ -28,13 +28,13 @@ Visitors arrive from GitHub or word of mouth, usually on a Mac. They evaluate pr
 
 ## Capabilities and Constraints
 
-- Facts are fixed: 63 models, 36 languages, macOS 11.0+, Intel & Apple Silicon, free & open source, version 1.7.0. Parakeet GGUF models need macOS 13.0+; every other engine runs on 11.0+.
+- Facts are fixed: 64 models, 36 languages, macOS 11.0+, Intel & Apple Silicon, free & open source, version 1.7.0. Parakeet GGUF models need macOS 13.0+; every other engine runs on 11.0+.
 - Must stay a single static HTML file with self-hosted Archivo font and existing screenshot assets in `docs/assets/`.
 - No invented claims, testimonials, benchmarks, or pricing.
 
 ## Facts (verified in source)
 
-- Model catalog: `src/ModelCatalog.m` — 63 entries: tinyasr 38, Moonshine 13, whisper.cpp 6, Parakeet 5, Shruti 1.
+- Model catalog: `src/ModelCatalog.m` — 64 entries: tinyasr 38, Moonshine 14, whisper.cpp 6, Parakeet-engine 6 (5 Parakeet + 1 Moonshine GGUF), Shruti 1.
 - Decoder: Moonshine supports greedy and beam search (beam width comes from the Settings "Decoding Speed" control).
 - Downloads resume from a partial `.part` file and verify byte count against the expected size.
 - tinyasr models run on multiple threads; the language filter and sortable catalog columns live in Settings → Models.
